@@ -3,6 +3,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Net;
+using System.Net.Cache;
 using System.Text;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
@@ -21,11 +22,13 @@ public sealed class ReleaseManifest {
  [DataMember(Name="setup_sha256",IsRequired=true)] public string SetupSha256;
  [DataMember(Name="requires_setup")] public bool RequiresSetup;
 }
+[DataContract]
+sealed class GitHubLatest {[DataMember(Name="tag_name")]public string Tag;[DataMember(Name="draft")]public bool Draft;[DataMember(Name="prerelease")]public bool Prerelease;}
 public static class Area74Updates {
  public const string Repository="https://github.com/giktoto/Area74-HUD";
  public const string PublisherThumbprint="2F8FA82468D6B6C93F0540AB0881A96D819049F6";
  public const string Family="Area74.LocalHUD_eyf6348t1pfzr";
- public const string Version="2.49.0.0";
+ public const string Version="2.50.0.0";
  public static string StateDirectory{get{return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Area74Setup");}}
  static string SkipValue{get{return "UpdateSkipUntilUtc";}}
  public static bool SkipCheck(){try{var value=Registry.GetValue(@"HKEY_CURRENT_USER\Software\Area74HUD",SkipValue,"") as string;long ticks;return Int64.TryParse(value,out ticks)&&DateTime.UtcNow.Ticks<ticks;}catch{return false;}}
@@ -36,19 +39,29 @@ public static class Area74Updates {
   ReleaseManifest value;using(var stream=new MemoryStream(bytes))value=(ReleaseManifest)new DataContractJsonSerializer(typeof(ReleaseManifest)).ReadObject(stream);
   Version version;if(value==null||!System.Version.TryParse(value.Version,out version)||version.Revision<0||version.ToString()!=value.Version||!IsSha(value.Sha256)||!IsSha(value.SetupSha256))throw new InvalidDataException("Неверные данные версии или SHA-256.");return value;
  }
- static bool Allowed(Uri uri){return uri.Scheme==Uri.UriSchemeHttps&&(uri.Host.Equals("github.com",StringComparison.OrdinalIgnoreCase)||uri.Host.EndsWith(".githubusercontent.com",StringComparison.OrdinalIgnoreCase));}
+ static bool Allowed(Uri uri){return uri.Scheme==Uri.UriSchemeHttps&&(uri.Host.Equals("github.com",StringComparison.OrdinalIgnoreCase)||uri.Host.Equals("api.github.com",StringComparison.OrdinalIgnoreCase)||uri.Host.EndsWith(".githubusercontent.com",StringComparison.OrdinalIgnoreCase));}
  static HttpWebResponse Open(string url,int timeout){
   ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
   var uri=new Uri(url);if(!Allowed(uri))throw new InvalidDataException("Недопустимый адрес обновления.");
   for(int i=0;i<5;i++){
    if(!Allowed(uri))throw new InvalidDataException("Недопустимый адрес перенаправления.");
-   var req=(HttpWebRequest)WebRequest.Create(uri);req.UserAgent="AREA74-HUD/"+Version;req.Timeout=timeout;req.ReadWriteTimeout=timeout;req.AllowAutoRedirect=false;
+   var req=(HttpWebRequest)WebRequest.Create(uri);req.UserAgent="AREA74-HUD/"+Version;req.Timeout=timeout;req.ReadWriteTimeout=timeout;req.AllowAutoRedirect=false;req.CachePolicy=new RequestCachePolicy(RequestCacheLevel.NoCacheNoStore);req.Headers[HttpRequestHeader.CacheControl]="no-cache";
    var response=(HttpWebResponse)req.GetResponse();int code=(int)response.StatusCode;if(code>=300&&code<400){string location=response.Headers[HttpResponseHeader.Location];response.Dispose();if(String.IsNullOrEmpty(location))throw new IOException("GitHub не вернул адрес файла.");uri=new Uri(uri,location);continue;}return response;
   }
   throw new IOException("Слишком много перенаправлений.");
  }
  static void CopyBounded(Stream source,Stream target,long max){byte[] buffer=new byte[32768];long total=0;int n;while((n=source.Read(buffer,0,buffer.Length))>0){total+=n;if(total>max)throw new IOException("Файл обновления превышает допустимый размер.");target.Write(buffer,0,n);}}
- public static ReleaseManifest Latest(){using(var response=Open(Repository+"/releases/latest/download/update.json",5000))using(var stream=response.GetResponseStream())using(var bytes=new MemoryStream()){CopyBounded(stream,bytes,16384);return Parse(bytes.ToArray());}}
+ static byte[] FetchSmall(string url,int max){using(var response=Open(url,5000))using(var stream=response.GetResponseStream())using(var bytes=new MemoryStream()){CopyBounded(stream,bytes,max);return bytes.ToArray();}}
+ public static ReleaseManifest Latest(){
+  string tag=null;
+  try{var data=FetchSmall("https://api.github.com/repos/giktoto/Area74-HUD/releases/latest",256*1024);using(var stream=new MemoryStream(data)){
+   var release=(GitHubLatest)new DataContractJsonSerializer(typeof(GitHubLatest)).ReadObject(stream);System.Version v;
+   if(release!=null&&!release.Draft&&!release.Prerelease&&release.Tag!=null&&release.Tag.StartsWith("v")&&System.Version.TryParse(release.Tag.Substring(1),out v)&&v.Revision>=0&&release.Tag=="v"+v.ToString())tag=release.Tag;
+  }}catch(WebException){}catch(IOException){}catch(SerializationException){}
+  if(tag==null)return Parse(FetchSmall(Repository+"/releases/latest/download/update.json?check="+DateTime.UtcNow.Ticks,16384));
+  var manifest=Parse(FetchSmall(Repository+"/releases/download/"+tag+"/update.json",16384));if("v"+manifest.Version!=tag)throw new InvalidDataException("Версия манифеста не совпадает с тегом GitHub.");return manifest;
+ }
+
  public static bool IsNewer(ReleaseManifest release,string installed){return new System.Version(release.Version)>new System.Version(installed);}
  public static string HashFile(string path){using(var input=File.OpenRead(path))using(var sha=SHA256.Create())return BitConverter.ToString(sha.ComputeHash(input)).Replace("-","").ToLowerInvariant();}
  public static string Download(ReleaseManifest release,bool setup,string directory){
@@ -82,7 +95,7 @@ public static class Area74Updates {
  public static bool DelegateIfNew(){
   if(SkipCheck())return false;
   try{var release=Latest();if(!IsNewer(release,Version))return false;string launcher=Path.Combine(StateDirectory,"Area74Setup.exe");if(!File.Exists(launcher))return false;
-   System.Version helper;if(!System.Version.TryParse(FileVersionInfo.GetVersionInfo(launcher).FileVersion,out helper)||helper<new System.Version("2.49.0.0"))return false;VerifySetup(launcher);
+   System.Version helper;if(!System.Version.TryParse(FileVersionInfo.GetVersionInfo(launcher).FileVersion,out helper)||helper<new System.Version("2.50.0.0"))return false;VerifySetup(launcher);
    Process.Start(new ProcessStartInfo(launcher,"--update-launch "+Process.GetCurrentProcess().Id){UseShellExecute=true});return true;
   }catch(Exception){return false;}
  }
