@@ -391,6 +391,9 @@ class Entry {
 }
 class Reader {
  public SortedDictionary<string,Entry> Rows=new SortedDictionary<string,Entry>();
+ public int LastSegment106;
+ public Entry Latest106(){Entry entry;return LastSegment106>0&&Rows.TryGetValue("SCP-106 #"+LastSegment106,out entry)?entry:null;}
+ public IEnumerable<Entry> Latest106Entries(){var entry=Latest106();if(entry!=null)yield return entry;}
  public string Status="Чат · локальное распознавание";
  static Regex alert=new Regex(@"^\s*(?:\[?\d{1,2}:\d\d:\d\d\]?\s*)?\[Система безопасности\]\s*(.*)",RegexOptions.IgnoreCase);
  static Regex number=new Regex(@"\bSCP\s*[-–]?\s*(\d{1,6})\b",RegexOptions.IgnoreCase);
@@ -449,6 +452,7 @@ class Reader {
    var segment=Regex.Match(s,@"(?i)сегмент(?:а|у)?\s*(?:№|#)?\s*(\d{1,2})(?!\d)");
    int n,value,max;
    if(segment.Success&&int.TryParse(segment.Groups[1].Value,out n)&&n>=1&&n<=14){
+    LastSegment106=n;
     if(hp.Success){
      if(!int.TryParse(hp.Groups[1].Value,out value)||!int.TryParse(hp.Groups[2].Value,out max)||max<=0||value>max)return;
     }else if(Regex.IsMatch(s,@"(?i)\b(?:сломан|разрушен)\b")){value=0;max=1000;}
@@ -505,6 +509,7 @@ class Reader {
   foreach(string line in normalized.Split('\n')){
    if(PumpReport(line)&&Values(line)!=null)frame.Parse(line,false);
   }
+  if(frame.LastSegment106>0)LastSegment106=frame.LastSegment106;
   foreach(var pair in frame.Rows){
    Entry prev;
    if(Rows.TryGetValue(pair.Key,out prev))MergeDirt(pair.Value,prev);
@@ -579,6 +584,12 @@ partial class Hud:Form {
   SecurityPager(security);
   Pager(pager);Social(social);
   var reports=new Reader();reports.Accept(security);
+  if(reports.LastSegment106>0&&(!inactive.Contains("SCP-106")||(Now-inactiveSince["SCP-106"]).TotalSeconds>=15)){
+   reader.LastSegment106=reports.LastSegment106;
+   if(reports.Latest106()==null&&reader.Latest106()==null){
+    reader.Rows["SCP-106 #"+reader.LastSegment106]=new Entry{Id="SCP-106",Segment=reader.LastSegment106,Block="",Pending=true,At=Now};
+   }
+  }
   var visible=new HashSet<string>();
   foreach(var pair in reports.Rows){
    Entry e=pair.Value;
@@ -616,6 +627,7 @@ partial class Hud:Form {
  void Drop(string id){
   if(roles.ContainsValue(id))return;
   if(id=="SCP-682")Rage.Reset();
+  if(id=="SCP-106")reader.LastSegment106=0;
   Ae.ClearBreach(id);
   inactive.Add(id);inactiveSince[id]=Now;
   foreach(var key in Enumerable.ToArray(reader.Rows.Keys.Where(k=>reader.Rows[k].Id==id)))reader.Rows.Remove(key);
@@ -642,7 +654,7 @@ partial class Hud:Form {
   if(!reader.Rows.Values.Any(e=>e.Id==next))
    reader.Rows[next+" ?"]=new Entry{Id=next,Block="",At=Now,Pending=true};
  }
- public void ResetFeeds(){Rage.Reset();Ae.Reset();reader.Rows.Clear();journal.Clear();previous.Clear();echoes.Clear();uncertainFrames.Clear();chatTracking.Clear();chatLogMerge.Clear();air.Clear();received.Clear();roles.Clear();roleSeen.Clear();lastReports.Clear();inactive.Clear();inactiveSince.Clear();history=false;foreach(var snapshot in snapshots)snapshot.Clear();localFeed.Clear();rpUntil=glowUntil=DateTime.MinValue;messages.Clear();chaosMessages.Clear();oocFeed.Clear();mg.Clear();chat.Clear();}
+ public void ResetFeeds(){Rage.Reset();Ae.Reset();reader.Rows.Clear();reader.LastSegment106=0;journal.Clear();previous.Clear();echoes.Clear();uncertainFrames.Clear();chatTracking.Clear();chatLogMerge.Clear();air.Clear();received.Clear();roles.Clear();roleSeen.Clear();lastReports.Clear();inactive.Clear();inactiveSince.Clear();history=false;foreach(var snapshot in snapshots)snapshot.Clear();localFeed.Clear();rpUntil=glowUntil=DateTime.MinValue;messages.Clear();chaosMessages.Clear();oocFeed.Clear();mg.Clear();chat.Clear();}
  static string Clean(string s){return Regex.Replace(s.ToLowerInvariant(),@"[^\p{L}\d]","").Replace('а','a').Replace('о','o').Replace('е','e').Replace('с','c').Replace('р','p');}
  static bool Near(string a,string b){
   if(a==b)return true;
@@ -821,9 +833,8 @@ partial class Hud:Form {
 
  public IEnumerable<Entry> PanelEntries(){
   bool known939=reader.Rows.Values.Any(e=>e.Id=="SCP-939"&&(e.Block=="A"||e.Block=="B"));
-  var segments=reader.Rows.Values.Where(e=>e.Id=="SCP-106"&&e.Segment>0).OrderBy(Ratio).ThenBy(e=>e.Segment);
-  var damaged=Enumerable.ToArray(segments.Where(e=>!e.Pending&&e.Max>0&&e.Hp<e.Max).Take(2));
-  var normal=reader.Rows.Values.Where(e=>e.Segment==0&&e.Id!="SCP-999"&&!(known939&&e.Id=="SCP-939"&&string.IsNullOrEmpty(e.Block))).Concat(damaged.Length>0?damaged:segments.Take(1));
+  var latest=reader.Latest106();
+  var normal=reader.Rows.Values.Where(e=>e.Segment==0&&e.Id!="SCP-999"&&(e.Id!="SCP-106"||latest==null)&&!(known939&&e.Id=="SCP-939"&&string.IsNullOrEmpty(e.Block))).Concat(reader.Latest106Entries());
   var entries=Enumerable.ToArray(normal);
   return entries.Concat(Ae.Breaches.Where(id=>!entries.Any(e=>e.Id==id)).Select(id=>new Entry{Id=id,Block="",Pending=true,At=Ae.Since(id)}));
  }
@@ -955,6 +966,7 @@ partial class Hud:Form {
  // Metal() mirrors the chassis and PaintPanel translates the content by -120.
  static readonly PointF[] ChaosPanel=Array.ConvertAll(UpperPanel,q=>P(696-q.X,q.Y));
  readonly ChaosBounce chaosBounce=new ChaosBounce(ChaosPanel);
+ readonly EmblemMotion emblemMotion=new EmblemMotion();
  void ChaosScreen(Graphics g,double time){
   var state=g.Save();
   using(var clip=new GraphicsPath()){
@@ -1050,16 +1062,10 @@ partial class Hud:Form {
   float cx=(float)Math.Round(510*sx)/sx,cy=(float)Math.Round(74*sy)/sy;
   g.TranslateTransform(cx,cy);
   g.ScaleTransform(.94f,.94f*sx/sy);
-  if(Faction==PlayerFaction.Chaos)PaintStaticChaos(g);else Mark(g,ice,color,t);g.Restore(state);
-  using(var brush=new SolidBrush(ice))
-  using(var label=new GraphicsPath()){
-   label.AddString(Faction==PlayerFaction.Chaos?"ПХ":"Area 74",word.FontFamily,(int)word.Style,word.Size,PointF.Empty,StringFormat.GenericTypographic);
-   RectangleF box=label.GetBounds();
-   state=g.Save();
-   g.TranslateTransform(cx+.25f/sx-box.Left-box.Width/2,147-box.Top-box.Height/2);
-   g.FillPath(brush,label);
-   g.Restore(state);
-  }
+  if(Faction==PlayerFaction.Chaos)PaintStaticChaos(g);else Mark(g,ice,color,t);
+  emblemMotion.Paint(g,Faction,color,now,motion);g.Restore(state);
+  if(Faction==PlayerFaction.Chaos){BadgeLabel(g,"Chaos",cx+.25f/sx,136,18);BadgeLabel(g,"Insurgency",cx+.25f/sx,155,17);}
+  else BadgeLabel(g,"Area 74",cx+.25f/sx,147,word.Size);
 
   if(AuditRecording){
    using(var ink=new SolidBrush(red))g.FillEllipse(ink,483,166,7,7);
@@ -1095,6 +1101,12 @@ partial class Hud:Form {
    for(int i=0;i<sequence.Length;i++){double pos=(i*50+scrollPhase)%period;for(double offset=pos-period;offset<150;offset+=period)if(offset>-50)PaintCamera(g,sequence[i],(float)(56+offset),now);}
   }else{scrollLast=DateTime.MinValue;scrollPhase=0;scrollOrder.Clear();int row=0;foreach(var e in all.Skip(page*capacity).Take(capacity))PaintCamera(g,e,56+row++*50,now);}
   g.Restore(clip);
+ }
+ void BadgeLabel(Graphics g,string value,float x,float y,float size){
+  using(var brush=new SolidBrush(ice))using(var label=new GraphicsPath()){
+   label.AddString(value,word.FontFamily,(int)word.Style,size,PointF.Empty,StringFormat.GenericTypographic);
+   RectangleF box=label.GetBounds();var state=g.Save();g.TranslateTransform(x-box.Left-box.Width/2,y-box.Top-box.Height/2);g.FillPath(brush,label);g.Restore(state);
+  }
  }
  void PaintCamera(Graphics g,Entry e,float y,DateTime now){
    double age=Math.Max(0,(now-e.At).TotalSeconds);
@@ -3443,7 +3455,7 @@ partial class Controller {
   int navigationRender=frequencies.NavigationRender;
   if(frequencies.PositionRate(inside)==0&&!positionOnce){HideDocks();return;}
   double renderRate=navigationRender==FrequencySettings.Auto?positionFps:navigationRender;
-  dockOverlay.Sync(area,playerPosition,positionFov,renderRate,navigationRender!=0,FreshPositionMilliseconds(),hud.reader.Rows.Values);
+  dockOverlay.Sync(area,playerPosition,positionFov,renderRate,navigationRender!=0,FreshPositionMilliseconds(),hud.reader.Latest106Entries());
   bool fast=frequencies.PositionRate(inside)>12;
   if(fast!=positionFastTick.Enabled)positionFastTick.Enabled=fast;
  }
@@ -3608,7 +3620,7 @@ partial class Controller {
   }
   normalClock.SetRate(hud.ScrollActive?Math.Max(20,NormalRenderRate(area)):NormalRenderRate(area));
  }
- bool HasDamagedSegments(){return hud.reader.Rows.Values.Any(e=>e.Id=="SCP-106"&&e.Segment>0&&!e.Pending&&e.Max>0&&e.Hp<e.Max);}
+ bool HasDamagedSegments(){return hud.reader.Latest106Entries().Any(e=>!e.Pending&&e.Max>0&&e.Hp<e.Max);}
  double FreshPositionMilliseconds(){
   int rate=frequencies.PositionRate(playerPosition!=null&&playerPosition.InChamber&&HasDamagedSegments());
   return rate>0?Math.Max(800,2500.0/rate):800;
@@ -4018,6 +4030,87 @@ sealed class TrackedChatMessage {
   return colors.Any(c=>!c.IsEmpty)?colors:null;
  }
 }
+sealed class EmblemMotion {
+ readonly Random random=new Random();DateTime next=DateTime.MinValue,started=DateTime.MinValue;
+ PlayerFaction previous=PlayerFaction.Neutral;int kind=-1;
+ static readonly double[] Durations={1.6,1.5,1.85,1.7,1.35};
+ void Schedule(DateTime now){next=now.AddSeconds(random.Next(45,101));started=DateTime.MinValue;}
+ public void Paint(Graphics g,PlayerFaction faction,Color accent,DateTime now,bool enabled){
+  if(!enabled||faction==PlayerFaction.Neutral){next=DateTime.MinValue;started=DateTime.MinValue;previous=faction;return;}
+  if(next==DateTime.MinValue||previous!=faction){previous=faction;Schedule(now);}
+  if(started==DateTime.MinValue){if(now<next)return;int pick=random.Next(Durations.Length-1);if(pick>=kind)pick++;kind=kind<0?random.Next(Durations.Length):pick;started=now;}
+  double elapsed=(now-started).TotalSeconds;if(elapsed<0||elapsed>=Durations[kind]){Schedule(now);return;}
+  DrawFrame(g,faction==PlayerFaction.Chaos,accent,kind,elapsed/Durations[kind]);
+ }
+ static double Ease(double x){x=Math.Max(0,Math.Min(1,x));return x*x*(3-2*x);}
+ static double Envelope(double t,double a,double b,double c,double d){return Ease((t-a)/(b-a))*(1-Ease((t-c)/(d-c)));}
+ static Color Alpha(Color c,double a){return Color.FromArgb((int)Math.Max(0,Math.Min(255,a)),c);}
+ static PointF P(double x,double y){return new PointF((float)x,(float)y);}
+ static PointF[] Polygon(int n,double radius,double angle){return Enumerable.ToArray(Enumerable.Range(0,n).Select(i=>P(radius*Math.Cos(angle+i*2*Math.PI/n),radius*Math.Sin(angle+i*2*Math.PI/n))));}
+ static PointF Edge(int n,double radius,double angle,double phase){phase=(phase-Math.Floor(phase))*n;int i=(int)phase;double f=phase-i,a=angle+i*2*Math.PI/n,b=a+2*Math.PI/n;return P(radius*((1-f)*Math.Cos(a)+f*Math.Cos(b)),radius*((1-f)*Math.Sin(a)+f*Math.Sin(b)));}
+ static void Ring(Graphics g,int n,double radius,double angle,Color color,float width){using(var pen=new Pen(color,width))g.DrawPolygon(pen,Polygon(n,radius,angle));}
+ static double Dot(PointF p,PointF n){return (double)p.X*n.X+(double)p.Y*n.Y;}
+ static List<PointF> Clip(List<PointF> polygon,PointF n,double distance,bool inside){
+  var result=new List<PointF>();if(polygon.Count==0)return result;
+  var a=polygon[polygon.Count-1];double da=Dot(a,n)-distance;bool ia=inside?da<=0:da>=0;
+  foreach(var b in polygon){double db=Dot(b,n)-distance;bool ib=inside?db<=0:db>=0;
+   if(ia!=ib){double ratio=da/(da-db);result.Add(P(a.X+(b.X-a.X)*ratio,a.Y+(b.Y-a.Y)*ratio));}
+   if(ib)result.Add(b);a=b;da=db;ia=ib;
+  }return result;
+ }
+ public static void DrawFrame(Graphics g,bool chaos,Color accent,int kind,double t){
+  int n=chaos?8:6;double angle=chaos?Math.PI/8:0,r=chaos?47.94:51.2,inner=chaos?41.9:46;
+  var state=g.Save();g.SmoothingMode=SmoothingMode.AntiAlias;
+  try{
+   if(kind==0){
+    double a=Envelope(t,0,.12,.76,1),p=Ease(t);int runs=chaos?4:3;
+    for(int j=0;j<runs;j++)for(int k=0;k<32;k++){
+     double q=(p+j)/runs-k*.0035,opacity=a*(1-k/32.0);
+     using(var pen=new Pen(Alpha(accent,235*opacity),2.2f))g.DrawLine(pen,Edge(n,r-1,angle,q),Edge(n,r-1,angle,q+.004));
+    }
+    double flash=Envelope(t,.75,.84,.9,1);if(flash>0)Ring(g,n,r+2,angle,Alpha(accent,115*flash),.8f);
+   }else if(kind==1){
+    double a=Envelope(t,0,.15,.82,1),engaged=Ease((t-.05)/.33)*(1-Ease((t-.65)/.30)),ready=Envelope(t,.38,.48,.68,.85);
+    int count=chaos?4:3;double apothem=r*Math.Cos(Math.PI/n);
+    for(int j=0;j<count;j++){
+     double theta=angle+Math.PI/n+2*Math.PI*j/count,distance=apothem+7-5*engaged;
+     var q=new[]{P(-2,-5),P(3,-5),P(3,5),P(-2,5)};
+     var points=Array.ConvertAll(q,v=>P((distance+v.X)*Math.Cos(theta)-v.Y*Math.Sin(theta),(distance+v.X)*Math.Sin(theta)+v.Y*Math.Cos(theta)));
+     using(var pen=new Pen(Alpha(Color.FromArgb(8,15,20),255*a),2.7f))g.DrawLines(pen,points);
+     Color ink=Color.FromArgb((int)(210+(accent.R-210)*ready),(int)(220+(accent.G-220)*ready),(int)(225+(accent.B-225)*ready));
+     using(var pen=new Pen(Alpha(ink,245*a),1.25f))g.DrawLines(pen,points);
+    }
+   }else if(kind==2){
+    double closure=Ease(t/.43)*(1-Ease((t-.52)/.48));if(closure<=.001)return;
+    var boundary=new List<PointF>(Polygon(n,inner,angle));double pivot=inner*1.17;
+    double beta=Math.Acos(inner/pivot)-.035+closure*(Math.Acos(.3/pivot)-Math.Acos(inner/pivot)+.035),distance=pivot*Math.Cos(beta);
+    var normals=Polygon(n,1,angle+Math.PI/n+beta);var aperture=new List<PointF>(boundary);
+    for(int j=0;j<n;j++)aperture=Clip(aperture,normals[j],distance,true);
+    for(int j=0;j<n;j++){
+     int prior=(j+n-1)%n;var region=Clip(Clip(boundary,normals[j],distance,false),normals[prior],distance,true);if(region.Count<3)continue;
+     int metal=39+(int)(8*Math.Cos(angle+j*2*Math.PI/n+beta));using(var brush=new SolidBrush(Color.FromArgb(metal,metal+9,metal+15)))g.FillPolygon(brush,region.ToArray());
+     using(var pen=new Pen(Color.FromArgb(106,128,139),.65f))for(int k=0;k<region.Count;k++){
+      var a=region[k];var b=region[(k+1)%region.Count];if(Math.Abs(Dot(a,normals[prior])-distance)<.02&&Math.Abs(Dot(b,normals[prior])-distance)<.02)g.DrawLine(pen,a,b);
+     }
+    }
+    if(aperture.Count>=3)using(var pen=new Pen(Alpha(accent,70+100*closure),.75f))g.DrawPolygon(pen,aperture.ToArray());
+   }else if(kind==3){
+    using(var clip=new GraphicsPath()){clip.AddPolygon(Polygon(n,inner,angle));g.SetClip(clip,CombineMode.Intersect);}
+    double y=(Ease(t)*2-1)*(inner+5),a=Envelope(t,0,.12,.84,1);
+    using(var b=new LinearGradientBrush(new RectangleF((float)-r,(float)y-5,(float)(2*r),10),Alpha(accent,0),Alpha(accent,0),90f)){
+     b.InterpolationColors=new ColorBlend{Colors=new[]{Alpha(accent,0),Alpha(accent,75*a),Alpha(accent,0)},Positions=new[]{0f,.5f,1f}};
+     g.FillRectangle(b,(float)-r,(float)y-5,(float)(2*r),10);
+    }
+    using(var pen=new Pen(Alpha(accent,210*a),.9f))g.DrawLine(pen,P(-r,y),P(r,y));
+   }else{
+    double p=Ease(t/.8),a=Envelope(t,0,.12,.64,.92),radius=5+(r-5)*p;
+    if(radius>4){Ring(g,n,radius,angle,Alpha(accent,230*a),1.3f);Ring(g,n,Math.Max(2,radius-4),angle,Alpha(accent,80*a),.6f);}
+    double f=Envelope(t,.75,.84,.9,1);if(f>0)Ring(g,n,r-1,angle,Alpha(accent,120*f),1.5f);
+   }
+  }finally{g.Restore(state);}
+ }
+}
+
 sealed class ChaosBounce {
  public const float ImageSize=66;
  const float Radius=ImageSize*118f/256f;
@@ -4125,7 +4218,15 @@ sealed class ChatLogMerge {
  }
  public List<TrackedChatMessage> Drain(DateTime now){
   var ready=new List<TrackedChatMessage>();
-  foreach(var item in items){if(item.Emitted)continue;if(!item.Paired&&(now-item.At).TotalSeconds<(item.FromLog?1.2:2.5))continue;item.Emitted=true;ready.Add(item.Message);}
+  bool waitingSecurity=false;
+  foreach(var item in items){
+   if(item.Emitted)continue;
+   bool security=item.Message.Text.StartsWith("[Система безопасности]",StringComparison.OrdinalIgnoreCase);
+   bool waiting=!item.Paired&&(now-item.At).TotalSeconds<(item.FromLog?1.2:2.5);
+   if(security&&(waiting||waitingSecurity)){waitingSecurity=true;continue;}
+   if(waiting)continue;
+   item.Emitted=true;ready.Add(item.Message);
+  }
   items.RemoveAll(x=>(now-x.At).TotalSeconds>18);return ready;
  }
 }
