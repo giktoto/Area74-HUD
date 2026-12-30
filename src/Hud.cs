@@ -86,6 +86,7 @@ class GameCapture:IDisposable {
  GraphicsCaptureSession session;
  Windows.Graphics.SizeInt32 size;
  Rectangle region;
+ public HudChatLayout Layout=new HudChatLayout(100);public double GameScale{get;private set;}
  public GameCapture(IntPtr hwnd){
   Window=hwnd;
   var f=(CaptureFactory)WindowsRuntimeMarshal.GetActivationFactory(typeof(GraphicsCaptureItem));
@@ -126,8 +127,8 @@ class GameCapture:IDisposable {
     if(!GetClientRect(Window,out c)||!ClientToScreen(Window,ref pt))return null;
     int x=0,y=0;
     if(DwmGetWindowAttribute(Window,9,out w,16)==0){x=Math.Max(0,pt.X-w.X);y=Math.Max(0,pt.Y-w.Y);}
-    double k=c.Height/480.0;
-    region=new Rectangle(x,y+c.Height-(int)(198*k),(int)(236*k),(int)(198*k));
+    double k=c.Height/480.0;GameScale=k;
+    region=new Rectangle(x,y+c.Height-(int)(Layout.Height*k),(int)(Layout.Width*k),(int)(Layout.Height*k));
    }
    if(region.Width<=0||region.Right>s.Width||region.Bottom>s.Height)return null;
    var op=SoftwareBitmap.CreateCopyFromSurfaceAsync(frame.Surface);
@@ -245,7 +246,8 @@ class GridReader {
  static readonly Regex Start=new Regex(@"(?i)^(?:[#！!]|Хотите поддержать сервер|Нажмите F6|\[(?!\s*[-−–—]?\s*\d+\s*/)|>\[|◄|\*Console|\((L?OOC)\)|Колесо Фортуны|[^:]{1,28}:\s)");
  static readonly Regex Channel=new Regex(@"(?i)^(?:[#！!]|Хотите поддержать сервер|Нажмите F6|\[(?!\s*[-−–—]?\s*\d+\s*/)|>\[|◄|\*Console|\((L?OOC)\)|Колесо Фортуны)");
  public static string Read(Bitmap image){return ReadFrame(image).Text;}
- public static GridFrame ReadFrame(Bitmap image){
+ public static GridFrame ReadFrame(Bitmap image,HudChatLayout layout=null,double gameScale=0){
+  if(layout==null)layout=new HudChatLayout(100);if(gameScale<=0)gameScale=image.Height/(double)layout.Height;
   var frame=new GridFrame();
   int w=image.Width,h=image.Height;
   var bits=image.LockBits(new Rectangle(0,0,w,h),ImageLockMode.ReadOnly,PixelFormat.Format32bppArgb);
@@ -284,9 +286,8 @@ class GridReader {
   if(purple){
    frame.Trackable=true;
    // The capture rectangle and the configured chat panel share the same 480p coordinate system.
-   double scale=h/198.0;
-   leftEdge=(int)(15*scale);
-   rightEdge=Math.Min(w-8,(int)(221*scale)-7);
+   leftEdge=(int)((layout.ChatX+layout.HistoryX)*gameScale);
+   rightEdge=Math.Min(w-8,(int)((layout.ChatX+layout.HistoryX+layout.HistoryWidth)*gameScale)-8);
   }
   if(purple){int total=0,clean=0;for(int y=h/3;y<9*h/10;y+=8)for(int x=leftEdge+10;x<rightEdge;x+=8){total++;if(a[y*w+x]==0)clean++;}frame.ClearBackdrop=total>0&&clean*100>=total*88;}
   for(int y=0;y<=h-11;y++){
@@ -317,7 +318,7 @@ class GridReader {
    if(last<0||bright*2<seenGlyphs)continue;
    string s=line.ToString();
    if(purple){
-    int expected=leftEdge+(int)Math.Round(4*h/198.0);
+    int expected=leftEdge+(int)Math.Round(4*gameScale);
     bool damaged=gap||first>expected+2;
     for(int x=last+step;x<=rightEdge;x+=step)if(!BlankCell(pixels,w,h,x,y,step,backdrop)){damaged=true;break;}
     frame.Physical.Add(new PhysicalChatRow{Y=y,First=first,Last=last,Pitch=step,Right=rightEdge,Text=s,Damaged=damaged,Colors=colors,FirstColor=colors.FirstOrDefault(c=>!c.IsEmpty),LastColor=colors.LastOrDefault(c=>!c.IsEmpty)});
@@ -700,8 +701,9 @@ partial class Hud:Form {
    if(!match.Success)continue;
    string body=match.Groups[1].Value.Trim();
    if(body.Length==0)continue;
-   // Telemetry already has a dedicated chamber display. Broken-door and operational alerts belong in the pager.
+   // Chamber damage and broken-door alerts are represented in the chamber display. Keep operational alerts in the pager.
    if(Regex.IsMatch(body,@"(?i)(?<!\d)[-−–]?\d+\s*[/⁄∕]\s*(?:\d+|∞|inf)(?!\d)"))continue;
+   if(Regex.IsMatch(body,@"(?i)SCP[- ]?\d+.*(?:сломан[а-яё]*|сломал[а-яё]*|разрушен[а-яё]*|срочно\s+почините)|(?:камера|двер[ьи]|КС).*SCP[- ]?\d+.*(?:неисправн|поломк)"))continue;
    string key=Clean(body);
    var duplicate=messages.FirstOrDefault(e=>e.Role=="Система безопасности"&&e.Key==key&&(Now-e.At).TotalSeconds<15);
    if(duplicate!=null){duplicate.Seen=Now;continue;}
@@ -806,6 +808,15 @@ partial class Hud:Form {
  public Reader reader=new Reader();
  readonly ILayer[] other={new ChatLayer(),new NotificationLayer()};
  public int page,capacity=3;
+ public HudChatLayout ChatLayout=new HudChatLayout(100);
+ public bool ExpandCameras=true,ScrollCameras;
+ int CameraExtra{get{return Math.Max(0,capacity-3)*50;}}
+ public bool ScrollActive{get{return !alt&&ScrollCameras&&PanelEntries().Count()>3;}}
+ DateTime scrollLast=DateTime.MinValue;
+ double scrollPhase;
+ readonly List<string> scrollOrder=new List<string>();
+ static string CameraKey(Entry e){return e.Id+"|"+e.Block+"|"+e.Segment;}
+
  public IEnumerable<Entry> PanelEntries(){
   bool known939=reader.Rows.Values.Any(e=>e.Id=="SCP-939"&&(e.Block=="A"||e.Block=="B"));
   var segments=reader.Rows.Values.Where(e=>e.Id=="SCP-106"&&e.Segment>0).OrderBy(Ratio).ThenBy(e=>e.Segment);
@@ -814,7 +825,7 @@ partial class Hud:Form {
   var entries=Enumerable.ToArray(normal);
   return entries.Concat(Ae.Breaches.Where(id=>!entries.Any(e=>e.Id==id)).Select(id=>new Entry{Id=id,Block="",Pending=true,At=Ae.Since(id)}));
  }
- public int Pages {get{return Math.Max(1,(PanelEntries().Count()+capacity-1)/capacity);}}
+ public int Pages {get{return ScrollCameras?1:Math.Max(1,(PanelEntries().Count()+capacity-1)/capacity);}}
  protected override bool ShowWithoutActivation {get{return true;}}
  protected override CreateParams CreateParams{
   get{var p=base.CreateParams;p.ExStyle|=0x08000000|0x80000|0x20|0x80;return p;}
@@ -832,9 +843,12 @@ partial class Hud:Form {
 
  public void Fit(Rectangle area){
   double k=area.Height/480.0;
-  capacity=3;
+  double baseHeight=ChatLayout.Height*k;
+  int count=PanelEntries().Count();int max=Math.Max(3,3+(int)Math.Floor((area.Height/baseHeight-1)*518/50));
+  capacity=!alt&&ExpandCameras&&!ScrollCameras?Math.Min(Math.Max(3,count),max):3;
   page=Math.Min(page,Pages-1);
-  Bounds=new Rectangle(area.Left,area.Bottom-(int)(198*k),(int)(236*k),(int)(198*k));
+  int height=(int)(baseHeight*(518+CameraExtra)/518.0);
+  Bounds=new Rectangle(area.Left,area.Bottom-height,(int)(ChatLayout.Width*k),height);
  }
  static Color ice=Color.FromArgb(224,236,230),gray=Color.FromArgb(152,175,177),jade=Color.FromArgb(104,238,202),red=Color.FromArgb(255,98,76),amber=Color.FromArgb(255,192,87);
  static Color A(Color c,int a){return Color.FromArgb(a,c);}
@@ -955,16 +969,24 @@ partial class Hud:Form {
   double t=motion?now.TimeOfDay.TotalSeconds:0;
   g.SmoothingMode=SmoothingMode.AntiAlias;
   g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
-  g.ScaleTransform(Width/576f,Height/518f);
+  int extra=CameraExtra;
+  g.ScaleTransform(Width/576f,Height/(518f+extra));
   var all=Enumerable.ToArray(PanelEntries().OrderBy(e=>e.Id=="SCP-797"?1:0).ThenBy(e=>Ae.IsBreach(e.Id)?0:1).ThenBy(e=>(now-e.At).TotalSeconds>120).ThenBy(Ratio).ThenBy(e=>e.Id));
   var alarm=all.Any(e=>Ae.IsBreach(e.Id)||Ratio(e)<=.3&&(now-e.At).TotalSeconds<=120);
   var color=alarm?red:jade;
-  g.DrawImage(casing,0,0,576,518);
-  Lower(g,t);
+  if(extra==0)g.DrawImage(casing,0,0,576,518);
+  else {
+   const int cut=165;
+   g.DrawImage(casing,new Rectangle(0,0,576,cut),new Rectangle(0,0,1152,cut*2),GraphicsUnit.Pixel);
+   for(int y=0;y<extra;y+=50){int height=Math.Min(50,extra-y);g.DrawImage(casing,new Rectangle(0,cut+y,576,height),new Rectangle(0,80*2,1152,height*2),GraphicsUnit.Pixel);}
+   g.DrawImage(casing,new Rectangle(0,cut+extra,576,518-cut),new Rectangle(0,cut*2,1152,(518-cut)*2),GraphicsUnit.Pixel);
+  }
+  var lowerState=g.Save();g.TranslateTransform(0,extra);Lower(g,t);g.Restore(lowerState);
   var decor=g.Save();
   g.TranslateTransform(576,0);g.ScaleTransform(-1,1);
   Strip(g,color,t);
-  Fill(g,Steel(61),572,15,4,503);
+  Fill(g,Steel(61),572,15,4,503+extra);
+  g.TranslateTransform(0,extra);
   var slot=new[]{P(576,226),P(566,236),P(566,392),P(576,402)};
   using(var b=new SolidBrush(Steel(5)))g.FillPolygon(b,slot);
   Line(g,Steel(76),1,slot);
@@ -983,7 +1005,7 @@ partial class Hud:Form {
   }
   g.Restore(decor);
   var state=g.Save();
-  float sx=Width/576f,sy=Height/518f;
+  float sx=Width/576f,sy=Height/(518f+extra);
   float cx=(float)Math.Round(510*sx)/sx,cy=(float)Math.Round(74*sy)/sy;
   g.TranslateTransform(cx,cy);
   g.ScaleTransform(.94f,.94f*sx/sy);
@@ -1019,9 +1041,20 @@ partial class Hud:Form {
   }
   if(Pages>1)TextAt(g,(page+1)+" / "+Pages,543,29,14,color,true,2,true);
   if(all.Length==0)TextAt(g,"—",348,115,22,gray,true,1);
-  int row=0;
-  foreach(var e in all.Skip(page*capacity).Take(capacity)){
-   int y=56+row++*50;
+  var clip=g.Save();g.SetClip(new RectangleF(146,32,411,150+extra),CombineMode.Intersect);
+  if(ScrollActive){
+   var keys=all.Select(CameraKey).ToList();scrollOrder.RemoveAll(key=>!keys.Contains(key));
+   foreach(string key in keys)if(!scrollOrder.Contains(key))scrollOrder.Add(key);
+   // Keep the relative order as durability changes; SCP-797 remains at the end of the sequence.
+   var sequence=Enumerable.ToArray(scrollOrder.OrderBy(key=>key.StartsWith("SCP-797|",StringComparison.Ordinal)?1:0).Select(key=>all.First(e=>CameraKey(e)==key)));
+   double period=sequence.Length*50;
+   if(scrollLast!=DateTime.MinValue)scrollPhase=(scrollPhase+Math.Max(0,Math.Min(.15,(now-scrollLast).TotalSeconds))*15)%period;
+   scrollLast=now;
+   for(int i=0;i<sequence.Length;i++){double pos=(i*50+scrollPhase)%period;for(double offset=pos-period;offset<150;offset+=period)if(offset>-50)PaintCamera(g,sequence[i],(float)(56+offset),now);}
+  }else{scrollLast=DateTime.MinValue;scrollPhase=0;scrollOrder.Clear();int row=0;foreach(var e in all.Skip(page*capacity).Take(capacity))PaintCamera(g,e,56+row++*50,now);}
+  g.Restore(clip);
+ }
+ void PaintCamera(Graphics g,Entry e,float y,DateTime now){
    double age=Math.Max(0,(now-e.At).TotalSeconds);
    bool breached=Ae.IsBreach(e.Id);
    Color c=breached?red:Tone(e);
@@ -1039,7 +1072,7 @@ partial class Hud:Form {
      g.DrawString("\uf780",contaminationIcon,brush,new PointF(242,y),fmt);
     TextAt(g,count,254,y,16,warning,true,0,true);
    }
-   if(e.Pending){TextAt(g,breached?"НУС":"—",543,y,17,c,true,2,true);continue;}
+   if(e.Pending){TextAt(g,breached?"НУС":"—",543,y,17,c,true,2,true);return;}
    if(e.Pumps!=null){
     for(int n=0;n<3;n++){
      int x=274+57*n,hp=e.Pumps[n];
@@ -1050,7 +1083,7 @@ partial class Hud:Form {
      TextAt(g,"НУС",543,y-6,17,c,true,2,true);
      TextAt(g,e.Hp+" / 18",543,y+11,12,c,false,2,true);
     }else TextAt(g,e.Hp+" / 18",543,y,17,c,true,2,true);
-    continue;
+    return;
    }
    double q=Ratio(e),progress=motion?Math.Min(1,age/.6):1;
    double display=q==0?0:q+(e.Before-q)*Math.Pow(1-progress,3);
@@ -1061,9 +1094,8 @@ partial class Hud:Form {
     if(q==0){using(var hatch=new Pen(Color.FromArgb(208,93,76),1.2f))g.DrawLine(hatch,bx+0.8f,y+4,bx+4.2f,y-4);}
     if(display*bars>j)Fill(g,c,bx,y-5,(float)(5*Math.Min(1,display*bars-j)),10);
    }
-   TextAt(g,breached?"НУС":e.Max==0?"0%":(100*q).ToString("0.#",System.Globalization.CultureInfo.InvariantCulture)+"%",543,y-6,17,c,true,2,true);
+   TextAt(g,breached?"НУС":e.Max==0?"0%":Math.Round(100*q,MidpointRounding.AwayFromZero).ToString("0",System.Globalization.CultureInfo.InvariantCulture)+"%",543,y-6,17,c,true,2,true);
    if(e.Max>0)TextAt(g,e.Hp+" / "+e.Max,543,y+11,12,c,false,2,true);
-  }
  }
 }
 class Transmission{
@@ -1239,7 +1271,8 @@ class LocalOverlay:Form{
   int height=(int)(109*k);
   int left=hud.Right+(int)(14*k);
   int width=Math.Min((int)(306*k),Math.Max(1,area.Right-left-22));
-  Bounds=new Rectangle(left,area.Top+(int)(282*k),width,height);
+  int top=area.Bottom-(int)(hud.ChatLayout.Height*k);
+  Bounds=new Rectangle(left,top,width,height);
   if(!Visible)Show();Invalidate();
  }
  protected override void OnPaint(PaintEventArgs e){PaintChat(e.Graphics);}
@@ -1989,7 +2022,7 @@ partial class Controller:ApplicationContext{
   try{
    if(capture==null){
     if(GameCapture.IsIconic(h)){Status("Пауза · игра свёрнута");return;}
-    capture=new GameCapture(h);frameAt=DateTime.UtcNow;
+    capture=new GameCapture(h);capture.Layout=hud.ChatLayout;frameAt=DateTime.UtcNow;
    }
    using(var b=await capture.Next()){
     if(paused||closing||h!=target||!Known(h,pid))return;
@@ -2000,7 +2033,8 @@ partial class Controller:ApplicationContext{
     }
     frameAt=DateTime.UtcNow;
     if(epoch!=historyEpoch)return;
-    var grid=await Task.Run(()=>GridReader.ReadFrame(b));
+    var layout=capture.Layout;double gameScale=capture.GameScale;
+    var grid=await Task.Run(()=>GridReader.ReadFrame(b,layout,gameScale));
     if(paused||closing||h!=target||epoch!=historyEpoch||!Known(h,pid))return;
     if(!writing)hud.IncomingFrame(grid);
     if(!hud.motion)hud.Invalidate();
@@ -2014,7 +2048,7 @@ partial class Controller:ApplicationContext{
  async void ExitWithGame(){
   if(exitingGame||closing)return;exitingGame=true;tick.Stop();HideDocks();hud.Hide();radio.Hide();local.Hide();rageOverlay.Hide();
   // The engine normally closes the demo itself. Finish its report if available.
-  for(int i=0;i<80&&auditBusy;i++)await Task.Delay(100);
+  for(int i=0;i<80&&(auditBusy||layoutBusy);i++)await Task.Delay(100);
   if(recording!=null&&!auditBusy){
    for(int i=0;i<30&&!ReadyDemo();i++)await Task.Delay(100);
    if(ReadyDemo()){string file=recording;var rows=hud.sample;var observed=hud.sampleUnverified;try{await Task.Run(()=>DemoAudit.Check(file,rows,observed));recording=null;}catch(Exception e){Warn("Демо сохранено: "+e.Message);}}
@@ -2038,7 +2072,7 @@ partial class Controller:ApplicationContext{
    if(target!=found||pid!=id){
     historyEpoch++;Release();signal.Dispose();if(found!=IntPtr.Zero){signal.Start(id);mgLog.Start(id);}target=found;pid=id;attempted=sendBack=false;writing=false;
     hud.ResetFeeds();hud.reader.Rows.Clear();hud.page=0;
-    minimizedAt=DateTime.MinValue;
+    ReadGameLayout(id);minimizedAt=DateTime.MinValue;
     Status(found==IntPtr.Zero?"Ожидание GMod":"Подключение к окну GMod");
    }
   }
@@ -2071,9 +2105,11 @@ partial class Controller:ApplicationContext{
   }
   if(composing){if(radio.Visible)radio.Hide();if(!game&&GetForegroundWindow()!=IntPtr.Zero){uint owner;GetWindowThreadProcessId(GetForegroundWindow(),out owner);if(owner!=System.Diagnostics.Process.GetCurrentProcess().Id){hud.Hide();local.Hide();}}return;}
   bool chord=game&&Press(17)&&Press(16)&&Press(119);
-  if(chord&&!auditKey&&terminal==null&&!writing)Audit(recording==null);
+  if(chord&&!auditKey&&terminal==null&&!writing&&!layoutBusy)Audit(recording==null);
   auditKey=chord;
   if(auditBusy){HideDocks();if(!paused&&now>=next){next=now.AddMilliseconds(160);Read(h);}return;}
+  if(layoutBusy)return;
+  if(game&&layoutPending&&!busy&&!positionBusy&&!composing&&!writing&&terminal==null){ApplyChatScale(h,pid);return;}
   bool wheel=signal.Poll()&&game;
   if(terminal!=null){
    if(hud.Visible&&!enabled)hud.Hide();
@@ -2126,6 +2162,7 @@ partial class Controller:ApplicationContext{
   local=new LocalOverlay(hud);radio=new AirOverlay(hud);rageOverlay=new RageOverlay(hud.Rage);
   normalClock=new FrameClock(hud,RegularFrame);
   hud.motion=frequencies.NormalRender!=0;
+  hud.ExpandCameras=appearance.Expand;hud.ScrollCameras=appearance.Scroll;
   hud.VisibleChanged+=delegate{if(!hud.Visible)normalClock.SetRate(0);};
   frequencySave.Tick+=delegate{frequencySave.Stop();frequencies.Save();};
   var menu=new ContextMenuStrip();
@@ -2150,13 +2187,14 @@ partial class Controller:ApplicationContext{
   menu.Items.Add(background);
   muteBackground.CheckedChanged+=delegate{if(!muteBackground.Checked)gameAudio.Update(0,false);};
   menu.Items.Add(muteBackground);
+  menu.Items.Add(AppearanceMenu());
   menu.Items.Add(FrequencyMenu());
   var pause=new ToolStripMenuItem("Пауза распознавания"){CheckOnClick=true};
   pause.CheckedChanged+=delegate{paused=pause.Checked;if(paused&&!busy)Release();Status(paused?"Распознавание выключено":"Запуск декодера");};
   menu.Items.Add(pause);
   menu.Items.Add("Сбросить показания",null,delegate{hud.ResetFeeds();hud.reader.Rows.Clear();hud.page=0;hud.Invalidate();});
   menu.Items.Add("Показать панель",null,delegate{writing=false;enabled=true;restore=DateTime.MinValue;});
-  menu.Items.Add("Выход",null,delegate{if(auditBusy)return;if(recording!=null&&MessageBox.Show("Выйти без проверки? Демо останется на диске. Если игра ещё пишет, введи stop в консоли.","Area 74",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;ExitThread();});
+  menu.Items.Add("Выход",null,delegate{if(auditBusy||layoutBusy)return;if(recording!=null&&MessageBox.Show("Выйти без проверки? Демо останется на диске. Если игра ещё пишет, введи stop в консоли.","Area 74",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;ExitThread();});
   tray.Text="SCP · ожидание GMod";tray.Icon=SystemIcons.Information;
   tray.ContextMenuStrip=menu;tray.Visible=true;
   tick.Tick+=delegate{Update();};tick.Start();
@@ -2165,7 +2203,7 @@ partial class Controller:ApplicationContext{
   try{Area74Steam.Connect();}catch(Exception e){Warn(e.Message);}
  }
  protected override void ExitThreadCore(){
-  closing=true;if(sessionGame!=null){sessionGame.Dispose();sessionGame=null;}gameAudio.Dispose();frequencySave.Stop();frequencies.Save();frequencySave.Dispose();normalClock.Dispose();positionFastTick.Stop();positionFastTick.Dispose();RestorePositionConfig();dockOverlay.Dispose();if(terminal!=null)terminal.Close();signal.Dispose();tick.Stop();if(!busy)Release();tray.Visible=false;tray.Dispose();rageOverlay.Dispose();radio.Dispose();local.Dispose();hud.Dispose();base.ExitThreadCore();
+  closing=true;if(sessionGame!=null){sessionGame.Dispose();sessionGame=null;}gameAudio.Dispose();frequencySave.Stop();frequencies.Save();frequencySave.Dispose();appearanceSave.Stop();appearanceSave.Dispose();appearance.Save();normalClock.Dispose();positionFastTick.Stop();positionFastTick.Dispose();RestorePositionConfig();dockOverlay.Dispose();if(terminal!=null)terminal.Close();signal.Dispose();tick.Stop();if(!busy)Release();tray.Visible=false;tray.Dispose();rageOverlay.Dispose();radio.Dispose();local.Dispose();hud.Dispose();base.ExitThreadCore();
  }
  [STAThread] static void Main(){
   bool ok;using(var m=new System.Threading.Mutex(true,"EGCompactOCR",out ok)){
@@ -2327,6 +2365,7 @@ partial class Hud{
  bool freshGrid;
  readonly Dictionary<string,int> uncertainFrames=new Dictionary<string,int>();
  readonly ChatTracking chatTracking=new ChatTracking();
+ public void ResetChatGeometry(){chatTracking.Clear();previous.Clear();uncertainFrames.Clear();}
  public void IncomingFrame(GridFrame frame){
   if(!frame.Trackable){chatTracking.Obscured(Now);return;}
   freshGrid=true;
@@ -2423,6 +2462,7 @@ class TerminalFonts {
  }
 }
 class HistoryWindow:Form {
+ [DllImport("user32.dll")]static extern short GetAsyncKeyState(int key);
  [DllImport("user32.dll",CharSet=CharSet.Unicode,EntryPoint="SendMessageW")]static extern IntPtr Cue(IntPtr h,int id,IntPtr w,string s);
  [DllImport("user32.dll")]static extern bool SetForegroundWindow(IntPtr h);
  [DllImport("user32.dll")]static extern IntPtr GetForegroundWindow();
@@ -2445,7 +2485,7 @@ class HistoryWindow:Form {
  static readonly Color[] tones={mint,ink,Color.Thistle,Color.Khaki,Color.FromArgb(140,193,205),Color.FromArgb(158,201,133),Color.LightSteelBlue,Color.DarkSalmon,Color.FromArgb(255,154,75),mint,dim,Color.FromArgb(241,164,103)};
  int ch,version=-1,total,hover=-1,baseY,latest,downY=-1;double scroll,dest,indicator,slide;bool closing,returnGame=true;
  readonly System.Diagnostics.Stopwatch time=System.Diagnostics.Stopwatch.StartNew();
- long flash,last,closeAt;
+ long flash,last,closeAt,lastFocusAttempt=-1000;double outsideSince=-1;bool uArmed;
  int Nav {get{return Width<760?208:234;}}
  int Row {get{return Math.Max(24,Math.Min(42,(Height-144)/Archive.Names.Length));}}
  int View {get{return Height-153;}}
@@ -2471,13 +2511,14 @@ class HistoryWindow:Form {
   query.MouseWheel+=delegate(object o,MouseEventArgs e){Wheel(e.Delta);};
   indicator=ch*Row;Rebuild(true);
   anim.Tick+=delegate{Step();};
-  Shown+=delegate{
-   uint mine=GetCurrentThreadId(),other=GetWindowThreadProcessId(game,IntPtr.Zero);
-   bool link=other!=0&&other!=mine&&AttachThreadInput(mine,other,true);
-   try{SetForegroundWindow(Handle);Activate();ActiveControl=null;Focus();}finally{if(link)AttachThreadInput(mine,other,false);}
-   time.Restart();anim.Start();
-  };
-  Deactivate+=delegate{if(!popup.Visible&&!closing&&Visible){returnGame=false;Finish();}};
+  Shown+=delegate{time.Restart();FocusHistory();anim.Start();};
+ }
+ void FocusHistory(){
+  if(GetForegroundWindow()!=game)return;lastFocusAttempt=time.ElapsedMilliseconds;
+  uint mine=GetCurrentThreadId(),other=GetWindowThreadProcessId(game,IntPtr.Zero);
+  bool link=other!=0&&other!=mine&&AttachThreadInput(mine,other,true);
+  try{SetForegroundWindow(Handle);BringToFront();Activate();if(!query.Focused){ActiveControl=null;Focus();}}finally{if(link)AttachThreadInput(mine,other,false);}
+
  }
  static GraphicsPath Round(int x,int y,int w,int h,int r){
   var p=new GraphicsPath();int d=r*2;
@@ -2517,6 +2558,13 @@ class HistoryWindow:Form {
  void Step(){
   long t=time.ElapsedMilliseconds;
   double dt=Math.Min(64,t-last);last=t;
+  if(!closing){
+   if(GetAsyncKeyState(85)>=0)uArmed=true;
+   var fg=GetForegroundWindow();bool own=fg==Handle||popup.Visible||fg!=IntPtr.Zero&&GetWindowThreadProcessId(fg,IntPtr.Zero)==GetCurrentThreadId(),playing=fg==game;
+   if(own||playing)outsideSince=-1;else if(outsideSince<0)outsideSince=t;
+   if(Gesture.FocusOutside(t,outsideSince,own,playing)){returnGame=false;Finish();}
+   else if(playing&&t-lastFocusAttempt>180)FocusHistory();
+  }
   double phase=closing?Math.Max(0,1-(t-closeAt)/145.0):Math.Min(1,t/230.0);
   if(closing&&phase<=0){Close();return;}
   double ease=1-Math.Pow(1-phase,3);
@@ -2534,6 +2582,7 @@ class HistoryWindow:Form {
  void Wheel(int delta){dest=Math.Max(0,Math.Min(Limit,dest-delta*1.04));}
  protected override void OnMouseWheel(MouseEventArgs e){Wheel(e.Delta);}
  protected override bool ProcessCmdKey(ref Message msg,Keys key){
+  if(key==Keys.U&&!uArmed)return true;
   if(key==Keys.U&&(((long)msg.LParam & (1L<<30))!=0)&&!query.Focused)return true;
   if(key==Keys.Escape||key==Keys.U&&!query.Focused){Finish();return true;}
   if(key==(Keys.Control|Keys.F)){query.Focus();query.SelectAll();return true;}
@@ -3233,7 +3282,7 @@ partial class Controller {
  }
  void HideDocks(){positionFastTick.Stop();if(dockOverlay.Visible)dockOverlay.Hide();}
  async void PollPosition(IntPtr window,uint id){
-  if(positionBusy||closing||!dockTest.Checked||composing||auditBusy||terminal!=null||GetForegroundWindow()!=window)return;
+  if(positionBusy||layoutBusy||closing||!dockTest.Checked||composing||auditBusy||terminal!=null||GetForegroundWindow()!=window)return;
   var now=DateTime.UtcNow;
   bool inside=playerPosition!=null&&playerPosition.InChamber&&(now-playerPosition.At).TotalMilliseconds<FreshPositionMilliseconds()&&HasDamagedSegments();
   int rate=frequencies.PositionRate(inside);
@@ -3334,6 +3383,71 @@ partial class Controller {
 }
 
 
+sealed class HudAppearance {
+ public int Scale=100;public bool Expand=true,Scroll;
+ static string FileName{get{return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Area74HUD","appearance.txt");}}
+ public static HudAppearance Load(){
+  var result=new HudAppearance();try{if(File.Exists(FileName)){
+   string text=File.ReadAllText(FileName);int value;
+   if(Int32.TryParse(Regex.Match(text,@"(?m)^scale=(\d+)\s*$").Groups[1].Value,out value))result.Scale=Math.Max(70,Math.Min(130,(value+2)/5*5));
+   result.Expand=!Regex.IsMatch(text,@"(?m)^expand=0\s*$");result.Scroll=Regex.IsMatch(text,@"(?m)^scroll=1\s*$");if(result.Scroll)result.Expand=false;
+  }}catch(IOException){}catch(UnauthorizedAccessException){}return result;
+ }
+ public void Save(){try{Directory.CreateDirectory(Path.GetDirectoryName(FileName));File.WriteAllText(FileName,"scale="+Scale+"\nexpand="+(Expand?1:0)+"\nscroll="+(Scroll?1:0)+"\n",Encoding.ASCII);}catch(IOException){}catch(UnauthorizedAccessException){}}
+}
+partial class Controller {
+ readonly HudAppearance appearance=HudAppearance.Load();
+ readonly Timer appearanceSave=new Timer{Interval=350};
+ bool layoutPending,layoutBusy;string layoutRoot;
+ void ReadGameLayout(uint id){
+  layoutRoot=null;layoutPending=false;if(id==0)return;
+  try{using(var p=System.Diagnostics.Process.GetProcessById((int)id))layoutRoot=Path.Combine(Path.GetDirectoryName(p.MainModule.FileName),"garrysmod");
+   string file=Path.Combine(layoutRoot,"resource","ui","BaseChat.res");int actual=HudChatLayout.Detect(File.ReadAllBytes(file));hud.ChatLayout=new HudChatLayout(actual);layoutPending=appearance.Scale!=actual;
+  }catch(Exception e){layoutRoot=null;Warn("Масштаб чата: "+e.Message);}
+ }
+ async void ApplyChatScale(IntPtr game,uint id){
+  layoutPending=false;if(layoutRoot==null||appearance.Scale==hud.ChatLayout.Percent)return;
+  layoutBusy=true;string file=Path.Combine(layoutRoot,"resource","ui","BaseChat.res"),cfg=Path.Combine(layoutRoot,"cfg","area74_send.cfg"),log=Path.Combine(layoutRoot,"console.log");
+  byte[] previous=null,updated=null;string idle=null,payload=null;bool written=false,success=false,triggered=false,rollbackReload=false;int desired=appearance.Scale;
+  try{
+   try{
+   if(!Known(game,id)||GetForegroundWindow()!=game){layoutPending=true;return;}
+   previous=File.ReadAllBytes(file);int current=HudChatLayout.Detect(previous);if(current==desired){hud.ChatLayout=new HudChatLayout(desired);hud.ResetChatGeometry();Release();return;}
+   idle=File.ReadAllText(cfg);if(!Regex.IsMatch(idle,@"\Aecho AREA74_(?:IDLE|TEST_\d+|CHECK_[a-f0-9]+)\s*\z")){layoutPending=true;return;}
+   var requested=new HudChatLayout(desired);updated=requested.Resize(previous);string token="AREA74_LAYOUT_"+Guid.NewGuid().ToString("N");payload="echo "+token+"_BEGIN\r\nhud_reloadscheme\r\necho "+token+"_END\r\n";
+   written=true;File.WriteAllBytes(file,updated);if(!File.ReadAllBytes(file).SequenceEqual(updated))throw new IOException("Файл игрового чата не записан полностью.");
+   File.WriteAllText(cfg,payload,Encoding.ASCII);
+   triggered=await GameChat.Trigger(game);if(!triggered||!await WaitLog(log,token+"_END"))throw new IOException("GMod не подтвердил перезагрузку раскладки.");
+   hud.ChatLayout=requested;hud.ResetChatGeometry();Release();success=true;appearance.Save();
+  }catch(Exception e){
+   Warn("Не удалось изменить размер игрового чата: "+e.Message+(e is UnauthorizedAccessException?". Для выдачи доступа к раскладке запусти актуальный AREA 74 Setup.":""));
+   if(written&&previous!=null)try{File.WriteAllBytes(file,previous);rollbackReload=triggered&&Known(game,id)&&GetForegroundWindow()==game;}catch(Exception recovery){Warn("Восстановление чата: "+recovery.Message);}
+   }
+   if(rollbackReload)await GameChat.Trigger(game);
+  }finally{
+   if(payload!=null&&idle!=null)try{if(File.Exists(cfg)&&File.ReadAllText(cfg)==payload)File.WriteAllText(cfg,idle,Encoding.ASCII);}catch(IOException){}catch(UnauthorizedAccessException){}
+   layoutBusy=false;if(success&&appearance.Scale!=desired)layoutPending=true;
+  }
+ }
+ ToolStripMenuItem AppearanceMenu(){
+  var item=new ToolStripMenuItem("Размер и камеры");
+  var panel=new Panel{Size=new Size(300,54),Padding=new Padding(8,3,8,2),BackColor=Color.FromArgb(245,245,245)};
+  var label=new Label{AutoSize=false,Location=new Point(8,3),Size=new Size(284,18),ForeColor=Color.FromArgb(25,25,25)};
+  var bar=new TrackBar{Location=new Point(8,21),Size=new Size(282,30),AutoSize=false,Minimum=14,Maximum=26,TickStyle=TickStyle.None,Value=appearance.Scale/5};
+  Action caption=delegate{label.Text="Размер HUD  ·  "+(bar.Value*5)+"%";};caption();panel.Controls.Add(label);panel.Controls.Add(bar);
+  bar.ValueChanged+=delegate{appearance.Scale=bar.Value*5;caption();appearanceSave.Stop();appearanceSave.Start();};
+  appearanceSave.Tick+=delegate{appearanceSave.Stop();appearance.Save();layoutPending=appearance.Scale!=hud.ChatLayout.Percent;};
+  item.DropDownItems.Add(new ToolStripControlHost(panel){AutoSize=false,Size=panel.Size,Margin=new Padding(0),Padding=new Padding(0)});
+  var expand=new ToolStripMenuItem("Расширять панель камер вверх"){CheckOnClick=true,Checked=appearance.Expand};
+  var scroll=new ToolStripMenuItem("Прокручивать камеры по кругу"){CheckOnClick=true,Checked=appearance.Scroll};
+  bool syncing=false;
+  Action saveMode=delegate{appearance.Expand=hud.ExpandCameras=expand.Checked;appearance.Scroll=hud.ScrollCameras=scroll.Checked;appearance.Save();hud.page=0;hud.Invalidate();};
+  expand.CheckedChanged+=delegate{if(syncing)return;syncing=true;if(expand.Checked)scroll.Checked=false;syncing=false;saveMode();};
+  scroll.CheckedChanged+=delegate{if(syncing)return;syncing=true;if(scroll.Checked)expand.Checked=false;syncing=false;saveMode();};
+  item.DropDownItems.Add(expand);item.DropDownItems.Add(scroll);
+  return item;
+ }
+}
 sealed class FrequencySettings {
  public const int Auto=301;
  public int NormalPosition=2,NavigationPosition=30,NormalRender=22,NavigationRender=Auto;
@@ -3413,7 +3527,7 @@ partial class Controller {
   return positionFps>0?positionFps:DockOverlay.MonitorRefresh(area);
  }
  void RegularFrame(){
-  if(closing||!hud.Visible||!hud.motion||!enabled||writing||composing||terminal!=null||GetForegroundWindow()!=target)return;
+  if(closing||!hud.Visible||(!hud.motion&&!hud.ScrollActive)||!enabled||writing||composing||terminal!=null||GetForegroundWindow()!=target)return;
   hud.Invalidate();
   if(rageOverlay.Visible)rageOverlay.Animate();
   if(hud.air.Count!=0&&!normalArea.IsEmpty)radio.Sync(normalArea);
@@ -3424,7 +3538,7 @@ partial class Controller {
   if(changed||head!=radioHead||radioCount!=hud.air.Count||(head!=null&&!radio.Visible)||(head==null&&radio.Visible)){
    radioHead=head;radioCount=hud.air.Count;radio.Sync(area);
   }
-  normalClock.SetRate(NormalRenderRate(area));
+  normalClock.SetRate(hud.ScrollActive?Math.Max(20,NormalRenderRate(area)):NormalRenderRate(area));
  }
  bool HasDamagedSegments(){return hud.reader.Rows.Values.Any(e=>e.Id=="SCP-106"&&e.Segment>0&&!e.Pending&&e.Max>0&&e.Hp<e.Max);}
  double FreshPositionMilliseconds(){
@@ -3966,6 +4080,10 @@ sealed class ChatTracking {
   return result;
  }
 }
+
+
+
+
 
 
 

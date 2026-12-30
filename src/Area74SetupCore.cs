@@ -21,7 +21,7 @@ public sealed class SetupRecord {
  public List<SetupSetting> Settings=new List<SetupSetting>();
 }
 public static class SetupCore {
- public const string Version="2.55.0.0";
+ public const string Version="2.56.0.0";
  public const string FontName="Area74Mini63";
  public static readonly string[] RelativeFiles={@"resource\ChatScheme.res",@"resource\ClientScheme.res",@"resource\ui\BaseChat.res",@"resource\Area74Mini63.ttf",@"cfg\area74_menu.cfg",@"cfg\area74_history.cfg",@"cfg\area74_send.cfg",@"cfg\area74_boot.cfg"};
  static readonly Encoding Bytes=Encoding.GetEncoding(28591);
@@ -96,7 +96,7 @@ public static class SetupCore {
  public static SetupRecord Apply(string root,string state,byte[] font,SecurityIdentifier owner,Action installPackage){
   root=Path.GetFullPath(root);var changes=Prepare(root,font);var old=Load(state);
   if(old!=null&&!String.Equals(old.GameRoot,root,StringComparison.OrdinalIgnoreCase))throw new IOException("HUD уже настроен для другой папки GMod. Сначала удали прежнюю настройку.");
-  if(old!=null)foreach(var entry in old.Files){string path=Full(root,entry.Relative);if(File.Exists(path)){byte[] current=File.ReadAllBytes(path);if(Hash(current)!=entry.Hash&&!ManagedRuntime(entry.Relative,current)&&!(entry.Existed&&current.SequenceEqual(entry.Original)))throw new IOException("После установки изменился файл "+entry.Relative+". Настройка не перезаписана.");}}
+  if(old!=null)foreach(var entry in old.Files){string path=Full(root,entry.Relative);if(File.Exists(path)){byte[] current=File.ReadAllBytes(path);if(Hash(current)!=entry.Hash&&!ManagedRuntime(entry.Relative,current,entry.Hash)&&!(entry.Existed&&current.SequenceEqual(entry.Original)))throw new IOException("После установки изменился файл "+entry.Relative+". Настройка не перезаписана.");}}
   var before=RelativeFiles.Select(x=>Snapshot(root,x)).ToList();
   var record=old??new SetupRecord{GameRoot=root,Settings=Settings(root)};
   if(old==null)record.Files=before.Select(x=>new SetupFile{Relative=x.Relative,Existed=x.Existed,Original=x.Original,OriginalAcl=x.OriginalAcl}).ToList();
@@ -107,7 +107,7 @@ public static class SetupCore {
   foreach(var item in record.Files)item.Hash=Hash(changes[item.Relative]);
   Save(state,record);var written=new List<SetupFile>();bool logChanged=false;
   try{
-   foreach(var item in before){string path=Full(root,item.Relative);written.Add(item);File.WriteAllBytes(path,changes[item.Relative]);if(item.Relative==RelativeFiles[4]||item.Relative==RelativeFiles[5]||item.Relative==RelativeFiles[6])record.Files.First(x=>x.Relative==item.Relative).InstalledAcl=AllowRuntimeWrite(path,owner);if(Hash(File.ReadAllBytes(path))!=Hash(changes[item.Relative]))throw new IOException("Ошибка проверки "+item.Relative);}
+   foreach(var item in before){string path=Full(root,item.Relative);written.Add(item);File.WriteAllBytes(path,changes[item.Relative]);if(item.Relative==RelativeFiles[2]||item.Relative==RelativeFiles[4]||item.Relative==RelativeFiles[5]||item.Relative==RelativeFiles[6])record.Files.First(x=>x.Relative==item.Relative).InstalledAcl=AllowRuntimeWrite(path,owner);if(Hash(File.ReadAllBytes(path))!=Hash(changes[item.Relative]))throw new IOException("Ошибка проверки "+item.Relative);}
    if(!logExisted){using(File.Create(log)){}if(old==null)record.LogAcl=Acl(log);}logChanged=true;record.LogInstalledAcl=AllowRuntimeWrite(log,owner);
    Save(state,record);installPackage();return record;
   }catch{
@@ -116,7 +116,7 @@ public static class SetupCore {
    if(recovered){if(oldSerialized!=null)File.WriteAllBytes(StatePath(state),oldSerialized);else if(File.Exists(StatePath(state)))File.Delete(StatePath(state));}throw;
   }
  }
- static bool ManagedRuntime(string relative,byte[] bytes){string s=Encoding.ASCII.GetString(bytes).Trim();if(relative==RelativeFiles[4])return s=="messagemode"||s=="echo AREA74_OPEN_Y";if(relative==RelativeFiles[5])return s=="messagemode2"||s=="echo AREA74_OPEN_U";if(relative==RelativeFiles[6])return Regex.IsMatch(s,@"\Aecho AREA74_(?:IDLE|TEST_\d+|CHECK_[a-f0-9]+)\z");return false;}
+ static bool ManagedRuntime(string relative,byte[] bytes,string installedHash){if(relative==RelativeFiles[2]){try{HudChatLayout.Detect(bytes);return Hash(new HudChatLayout(100).Resize(bytes))==installedHash;}catch(IOException){return false;}}string s=Encoding.ASCII.GetString(bytes).Trim();if(relative==RelativeFiles[4])return s=="messagemode"||s=="echo AREA74_OPEN_Y";if(relative==RelativeFiles[5])return s=="messagemode2"||s=="echo AREA74_OPEN_U";if(relative==RelativeFiles[6])return Regex.IsMatch(s,@"\Aecho AREA74_(?:IDLE|TEST_\d+|CHECK_[a-f0-9]+)\z");return false;}
  static string Norm(string text){return Regex.Replace(text.Trim().Replace("\"",""),@"\s+"," ").ToLowerInvariant();}
  static void RestoreSettings(SetupRecord r){
   string path=Path.Combine(GameDir(r.GameRoot),"cfg","config.cfg");if(!File.Exists(path))return;string config=Bytes.GetString(File.ReadAllBytes(path));
@@ -128,7 +128,7 @@ public static class SetupCore {
  }
  public static List<string> Remove(string state,Action uninstallPackage){
   var r=Load(state);if(r==null)throw new IOException("Резервная копия установки не найдена.");if(!Area74Steam.IsGame(r.GameRoot))throw new IOException("Папка игры перемещена. Восстанови её расположение перед удалением.");
-  var conflicts=new List<string>();foreach(var item in r.Files){string p=Full(r.GameRoot,item.Relative);if(File.Exists(p)){byte[] bytes=File.ReadAllBytes(p);if(Hash(bytes)!=item.Hash&&!ManagedRuntime(item.Relative,bytes)&&!(item.Existed&&bytes.SequenceEqual(item.Original)))conflicts.Add(item.Relative);}}
+  var conflicts=new List<string>();foreach(var item in r.Files){string p=Full(r.GameRoot,item.Relative);if(File.Exists(p)){byte[] bytes=File.ReadAllBytes(p);if(Hash(bytes)!=item.Hash&&!ManagedRuntime(item.Relative,bytes,item.Hash)&&!(item.Existed&&bytes.SequenceEqual(item.Original)))conflicts.Add(item.Relative);}}
   if(conflicts.Count!=0)return conflicts;
   RestoreSettings(r);
   foreach(var item in r.Files)Restore(r.GameRoot,item);
@@ -136,6 +136,7 @@ public static class SetupCore {
   uninstallPackage();File.Delete(StatePath(state));return conflicts;
  }
 }
+
 
 
 

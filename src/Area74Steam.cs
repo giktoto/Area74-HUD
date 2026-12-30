@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -78,3 +78,35 @@ public static class Area74Steam {
  }
  public static void OpenHud(){Process.Start(new ProcessStartInfo("explorer.exe",AppShell){UseShellExecute=true});}
 }
+// Resource layout in the same 480-unit coordinate system as the game chat.
+public sealed class HudChatLayout {
+ public const int Minimum=70,Maximum=130,Default=100;
+ public readonly int Percent,Width,Height,ChatX,ChatY,ChatWidth,ChatHeight,HistoryX,HistoryY,HistoryWidth,HistoryHeight;
+ public HudChatLayout(int percent){
+  Percent=Math.Max(Minimum,Math.Min(Maximum,percent));
+  Width=Scale(236);Height=Scale(198);ChatX=Scale(5);ChatY=480-Height+Scale(10);
+  ChatWidth=Scale(226);ChatHeight=Scale(178);HistoryX=Scale(10);HistoryY=Scale(17);HistoryWidth=Scale(206);HistoryHeight=Scale(133);
+ }
+ int Scale(int v){return (int)Math.Round(v*Percent/100.0,MidpointRounding.AwayFromZero);}
+ static readonly Encoding EncodingResource=Encoding.GetEncoding(28591);
+ static string Block(string text,string name,Func<string,string> transform){
+  var pattern=new Regex(@"(?im)(^[ \t]*""?"+Regex.Escape(name)+@"""?[ \t]*(?:\r?\n[ \t]*)?\{)([^{}]*)(\})");
+  if(!pattern.IsMatch(text))throw new IOException("Отсутствует блок игрового чата: "+name);
+  return pattern.Replace(text,m=>m.Groups[1].Value+transform(m.Groups[2].Value)+m.Groups[3].Value,1);
+ }
+ static string Fields(string text,params object[] fields){
+  for(int i=0;i<fields.Length;i+=2){var re=new Regex(@"(?im)^([ \t]*""?"+Regex.Escape((string)fields[i])+@"""?[ \t]+)(""[^""\r\n]*""|[^\s]+)");if(!re.IsMatch(text))throw new IOException("Нет параметра "+fields[i]);string value=fields[i+1].ToString();text=re.Replace(text,m=>m.Groups[1].Value+"\""+value+"\"",1);}return text;
+ }
+ public byte[] Resize(byte[] input){
+  string s=EncodingResource.GetString(input);
+  s=Block(s,"HudChat",b=>Fields(b,"xpos",ChatX,"ypos",ChatY,"wide",ChatWidth,"tall",ChatHeight));
+  s=Block(s,"ChatInputLine",b=>Fields(b,"xpos",ChatX,"ypos",480-Scale(10),"wide",HistoryWidth,"tall",2));
+  foreach(string panel in new[]{"Area74ChatBackdrop","HudChatHistory"})s=Block(s,panel,b=>Fields(b,"xpos",HistoryX,"ypos",HistoryY,"wide",HistoryWidth,"tall",HistoryHeight));
+  return EncodingResource.GetBytes(s);
+ }
+ public static int Detect(byte[] bytes){
+  for(int p=Minimum;p<=Maximum;p+=5)if(new HudChatLayout(p).Resize(bytes).SequenceEqual(bytes))return p;
+  throw new IOException("Игровой чат имеет неподдерживаемую раскладку. Восстанови настройку через AREA 74 Setup.");
+ }
+}
+
