@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
@@ -25,7 +25,7 @@ public static class Area74Updates {
  public const string Repository="https://github.com/giktoto/Area74-HUD";
  public const string PublisherThumbprint="2F8FA82468D6B6C93F0540AB0881A96D819049F6";
  public const string Family="Area74.LocalHUD_eyf6348t1pfzr";
- public const string Version="2.48.0.0";
+ public const string Version="2.49.0.0";
  public static string StateDirectory{get{return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Area74Setup");}}
  static string SkipValue{get{return "UpdateSkipUntilUtc";}}
  public static bool SkipCheck(){try{var value=Registry.GetValue(@"HKEY_CURRENT_USER\Software\Area74HUD",SkipValue,"") as string;long ticks;return Int64.TryParse(value,out ticks)&&DateTime.UtcNow.Ticks<ticks;}catch{return false;}}
@@ -38,6 +38,7 @@ public static class Area74Updates {
  }
  static bool Allowed(Uri uri){return uri.Scheme==Uri.UriSchemeHttps&&(uri.Host.Equals("github.com",StringComparison.OrdinalIgnoreCase)||uri.Host.EndsWith(".githubusercontent.com",StringComparison.OrdinalIgnoreCase));}
  static HttpWebResponse Open(string url,int timeout){
+  ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;
   var uri=new Uri(url);if(!Allowed(uri))throw new InvalidDataException("Недопустимый адрес обновления.");
   for(int i=0;i<5;i++){
    if(!Allowed(uri))throw new InvalidDataException("Недопустимый адрес перенаправления.");
@@ -81,7 +82,7 @@ public static class Area74Updates {
  public static bool DelegateIfNew(){
   if(SkipCheck())return false;
   try{var release=Latest();if(!IsNewer(release,Version))return false;string launcher=Path.Combine(StateDirectory,"Area74Setup.exe");if(!File.Exists(launcher))return false;
-   System.Version helper;if(!System.Version.TryParse(FileVersionInfo.GetVersionInfo(launcher).FileVersion,out helper)||helper<new System.Version("2.48.0.0"))return false;VerifySetup(launcher);
+   System.Version helper;if(!System.Version.TryParse(FileVersionInfo.GetVersionInfo(launcher).FileVersion,out helper)||helper<new System.Version("2.49.0.0"))return false;VerifySetup(launcher);
    Process.Start(new ProcessStartInfo(launcher,"--update-launch "+Process.GetCurrentProcess().Id){UseShellExecute=true});return true;
   }catch(Exception){return false;}
  }
