@@ -524,6 +524,7 @@ class NotificationLayer:ILayer { public void Paint(Graphics g){} }
 class Dispatch {
  public DateTime Seen;
  public string Role,Name,Body,Key;
+ public Color NameColor;
  public DateTime At;
 }
 partial class Hud:Form {
@@ -675,12 +676,14 @@ partial class Hud:Form {
   if(body.Length==0)return;
   string key=Clean(body);if(key=="")key=body;
   int channel=list==messages?4:list==localFeed?(role=="действие"?2:1):list==mg?9:role=="РП"?3:role=="LOOC"?7:6;
+  Color nameColor=journal.Palette.Get(name,Color.Empty);
   journal.Push(channel,role,name,body);
   if(!freshGrid)foreach(var old in list){
    if((Now-old.Seen).TotalSeconds>90||!SameSender(Clean(old.Name),Clean(name))||!Near(Clean(old.Role),Clean(role)))continue;
    if(list==messages&&(old.Name!=name||old.Role!=role||old.Body!=body))continue;
    if((role=="МГ"&&SameEvent(old.Body,body))||Near(old.Key,key)||((Now-old.Seen).TotalSeconds<15&&Fragment(old.Key,key))||((Now-old.At).TotalSeconds<10&&Math.Min(old.Key.Length,key.Length)>=4&&(key.StartsWith(old.Key)||old.Key.StartsWith(key)))){
     old.Seen=Now;
+    if(!nameColor.IsEmpty)old.NameColor=nameColor;
     if(name.Length>old.Name.Length)old.Name=name;
     if(key.Length>old.Key.Length){old.Key=key;old.Body=body;}
     if(name.Length==old.Name.Length&&name.Length>0&&char.IsUpper(name[0])&&char.IsLower(old.Name[0]))old.Name=name;
@@ -689,7 +692,7 @@ partial class Hud:Form {
   }
   if(role=="РП"&&notify)rpUntil=Now.AddSeconds(6);
   if(role=="LOOC")glowUntil=Now.AddSeconds(6);
-  list.Insert(0,new Dispatch{Seen=Now,Role=role,Name=name,Body=body,Key=key,At=Now});
+  list.Insert(0,new Dispatch{Seen=Now,Role=role,Name=name,NameColor=nameColor,Body=body,Key=key,At=Now});
   if(list.Count>24)list.RemoveAt(24);
  }
  public void SecurityPager(string input){
@@ -795,7 +798,7 @@ partial class Hud:Form {
    Color lineColor=system?amber:aqua;
    Fill(g,A(lineColor,y==255&&fresh?(int)(175+75*Math.Sin(t*5)):145),38,y+3,3,height-8);
    Field(g,d.Role,49,y,alt?62:231,23,15,system?amber:d.Role=="РП"?Color.Gold:d.Role=="LOOC"?amber:aqua,true);
-   if(!system)Field(g,d.Name,alt?114:282,y,alt?344:183,23,15,journal.Palette.Get(d.Name,name),true);
+   if(!system)Field(g,d.Name,alt?114:282,y,alt?344:183,23,15,d.NameColor.IsEmpty?journal.Palette.Get(d.Name,name):d.NameColor,true);
    TextAt(g,d.At.ToLocalTime().ToString("HH:mm:ss"),537,y+11,14,gray,false,2,true);
    Field(g,d.Body,49,y+19,490,lines*22+2,16,ice,false,true);
    y+=height;
@@ -1066,6 +1069,7 @@ partial class Hud:Form {
 }
 class Transmission{
  public string Who,Text;
+ public Color NameColor;
  public DateTime At;
  public double Seconds{get{return Math.Max(4,Math.Min(8,2.7+Text.Length/15.0));}}
 }
@@ -1104,7 +1108,7 @@ partial class Hud{
     return true;
    }
   }
-  air.Insert(0,new Transmission{Who=who,Text=text,At=Now});
+  air.Insert(0,new Transmission{Who=who,NameColor=journal.Palette.Get(who,Color.Empty),Text=text,At=Now});
   if(air.Count>3)air.RemoveAt(3);
   return true;
  }
@@ -1172,7 +1176,7 @@ class AirOverlay:Form{
    }
    using(var b=new SolidBrush(Color.FromArgb(alpha,gold))){
     g.DrawString("РАЦИЯ",tag,b,44,9);
-    using(var nf=new StringFormat{Trimming=StringTrimming.EllipsisCharacter,FormatFlags=StringFormatFlags.NoWrap})using(var sender=new SolidBrush(Color.FromArgb(alpha,h.journal.Palette.Get(d.Who,gold))))g.DrawString(d.Who,name,sender,new RectangleF(108,7,width-123,23),nf);
+    using(var nf=new StringFormat{Trimming=StringTrimming.EllipsisCharacter,FormatFlags=StringFormatFlags.NoWrap})using(var sender=new SolidBrush(Color.FromArgb(alpha,d.NameColor.IsEmpty?h.journal.Palette.Get(d.Who,gold):d.NameColor)))g.DrawString(d.Who,name,sender,new RectangleF(108,7,width-123,23),nf);
    }
    Ink(g,Color.FromArgb(alpha/3,gold),97,11,1,14);
    var rect=new RectangleF(43,32,width-57,height-33);
@@ -1255,11 +1259,13 @@ class LocalOverlay:Form{
     }
     lines.Add(row);
     int lineHeight=f.Height+3;bottom-=lineHeight*lines.Count;
+    int textOffset=0,nameStart=SpeechProtocol.Label(d.Role).Length;
     if(bottom<0)break;
     float strength=(float)Math.Min(1,12-age);
     for(int j=0;j<lines.Count;j++){
      int y=bottom+j*lineHeight;
      string text=lines[j];
+     int lineOffset=full.IndexOf(text,textOffset,StringComparison.Ordinal);if(lineOffset<0)lineOffset=textOffset;textOffset=Math.Min(full.Length,lineOffset+text.Length);
      g.DrawString(text,f,Brushes.Black,3,y+1,fmt);
      var result=Regex.Match(text,@"(?i)(не\s*)?удачно[.!]?$");
      int split=text.Length;
@@ -1281,7 +1287,13 @@ class LocalOverlay:Form{
       using(var b=new SolidBrush(Shade(tail,strength)))g.DrawString(text,f,b,2,y,fmt);
       g.Restore(bounds);
      }
-     hud.journal.Palette.Highlight(g,text,f,new RectangleF(2,y,Width*3,lineHeight*2),fmt,strength);
+     var paintRect=new RectangleF(2,y,Width*3,lineHeight*2);
+     hud.journal.Palette.Highlight(g,text,f,paintRect,fmt,strength);
+     if(d.Name.Length>0){
+      int begin=Math.Max(0,nameStart-lineOffset),end=Math.Min(text.Length,nameStart+d.Name.Length-lineOffset);
+      Color nameColor=d.NameColor.IsEmpty?hud.journal.Palette.Get(d.Name,Color.FromArgb(110,166,255)):d.NameColor;
+      if(end>begin)PlayerPalette.PaintRange(g,text,f,paintRect,fmt,begin,end-begin,nameColor,strength);
+     }
     }
    }
   }
@@ -2186,22 +2198,39 @@ sealed class PlayerPalette {
   jobs[name]=job;names=null;
   Color c;if(direct.TryGetValue(name,out c))jobColors[job]=c;
  }
- static int Contrast(Color c){int r=c.R-141,g=c.G-77,b=c.B-255;return r*r+g*g+b*b;}
  public void Observe(string name,Color c){
-  name=name.Trim();if(name.Length<1||name.Length>70||c.IsEmpty||Math.Max(c.R,Math.Max(c.G,c.B))-Math.Min(c.R,Math.Min(c.G,c.B))<24||Contrast(c)<3500||name.Contains("  "))return;
-  Color old;if(direct.TryGetValue(name,out old)&&Contrast(old)>Contrast(c)+1100)return;
+  name=name.Trim();if(name.Length<1||name.Length>70||c.IsEmpty)return;
   if(!direct.ContainsKey(name))names=null;
   direct[name]=c;string job;if(jobs.TryGetValue(name,out job)){if(!jobColors.ContainsKey(job))names=null;jobColors[job]=c;}
  }
  public Color Get(string name,Color fallback){Color c;string job;return direct.TryGetValue(name,out c)||jobs.TryGetValue(name,out job)&&jobColors.TryGetValue(job,out c)?c:fallback;}
+ static void ReadSpan(Group span,List<Color> glyphs,List<KeyValuePair<string,Color>> output,string name=null){
+  if(!span.Success)return;
+  var colors=glyphs.Skip(span.Index).Take(span.Length).Where(c=>!c.IsEmpty).ToList();
+  if(colors.Count==0)return;
+  var dominant=colors.GroupBy(c=>c.ToArgb()).OrderByDescending(c=>c.Count()).First();
+  if(dominant.Count()*2>=colors.Count)output.Add(new KeyValuePair<string,Color>(name??span.Value.Trim(),Color.FromArgb(dominant.Key)));
+ }
  public static void ReadName(string line,List<Color> glyphs,List<KeyValuePair<string,Color>> output){
-  if(LocalAction.Admin(line))return;
-  if(Regex.IsMatch(line,@"(?i)^\s*(?:\[Система безопасности\]|\[DarkRP\]|\[ПЕЙДЖЕР|\[#|\[!|\[IGS|◄|\*|ЛС от |Колесо Фортуны|Unknown command|Sound_|Failed)"))return;
-  var m=SpeechProtocol.Match(line);if(!m.Success)m=Regex.Match(line,@"(?i)^\s*(?:(?:[\[(]?L?OOC[\])]?|\[РП-ЧАТ\]|>\[РАЦИЯ\]<)\s+)?(?<name>.{1,70}?)\s*[:;]\s+\S");
-  if(!m.Success)m=Regex.Match(line,@"(?i)^\s*(?:(?:[\[(]?L?OOC[\])]?|\[РП-ЧАТ\]|>\[РАЦИЯ\]<)\s+)?(?<name>AE(?:\.CENTURION)?:ARCA\.74\|\d+|[^:\[\]<>|]{1,60}?)\s*[:;]\s*\S");
-  if(!m.Success)return;
-  var group=m.Groups["name"];var c=glyphs.Skip(group.Index).Take(group.Length).Where(x=>!x.IsEmpty).GroupBy(x=>x.ToArgb()).OrderByDescending(x=>x.Count()).FirstOrDefault();
-  if(c!=null&&c.Count()*2>=group.Length)output.Add(new KeyValuePair<string,Color>(group.Value.Trim(),Color.FromArgb(c.Key)));
+  if(Regex.IsMatch(line,@"(?i)^\s*(?:\[Система безопасности\]|\[DarkRP\]|\[#|\[!|\[IGS|◄|\*|ЛС от |Колесо Фортуны|Unknown command|Sound_|Failed)"))return;
+  if(LocalAction.Admin(line)){
+   var action=Regex.Match(line,@"(?i)^(?<name>.+?)\s+(?:вернул[аи]?\s+на\s+изначальное\s+место|телепортировал[аи]?|воскресил[аи]?|заспавнил[аи]?|заморозил[аи]?|разморозил[аи]?|забанил[аи]?|разбанил[аи]?|кикнул[аи]?|переместил[аи]?)\s+(?<target>[^.!?]+)[.!?]?$|^(?<name>.+?)\s+(?:добавил|установил)[аи]?\s+для\s+(?<target>.+?)\s+роль\b");
+   if(action.Success){ReadSpan(action.Groups["name"],glyphs,output);if(!Regex.IsMatch(action.Groups["target"].Value,@"(?i)^(?:себя|его|её|их)$"))ReadSpan(action.Groups["target"],glyphs,output);}return;
+  }
+  Match m;
+  string unit,body;
+  if(AeProtocol.TryMessage(line,out unit,out body)){
+   m=Regex.Match(line,@"(?i)^\[РП-ЧАТ\]\s*(?<name>[AА][EЕЭ](?:\s*\.\s*CENTURION)?\s*[:;]\s*[AА][RР][CС][AА]\s*\.\s*74\s*[|IІl1]\s*\d{3,5})\s*[:;]");
+   ReadSpan(m.Groups["name"],glyphs,output,AeProtocol.DisplayName(line,unit));return;
+  }
+  if(line.StartsWith("[ПЕЙДЖЕР",StringComparison.OrdinalIgnoreCase)){
+   m=Regex.Match(line,@"(?i)^\[ПЕЙДЖЕР[^\]]*\]\s*(?:(?:.+?)\s+[-–—]\s+)?(?<name>.{1,60}?):\s+\S");ReadSpan(m.Groups["name"],glyphs,output);return;
+  }
+  m=SpeechProtocol.Match(line);
+  if(!m.Success)m=Regex.Match(line,@"(?i)^\s*(?:[\[(]?L?OOC[\])]?|\[РП-ЧАТ\]|>\[РАЦИЯ\]<)\s+(?<name>.{1,70}?)\s*[:;]\s*\S");
+  if(!m.Success)m=Regex.Match(line,@"(?i)^\s*(?<name>[\p{L}\d_][\p{L}\d_ .|\-:]{0,69}?)\s*[:;]\s+\S");
+  if(!m.Success&&LocalAction.Is(line))m=Regex.Match(line,@"(?i)^(?<name>.+?)\s+(?:выполнил|отдал|сделал|взял|поднял|посмотрел|достал|положил|открыл|закрыл|передал|улыбнул|кивнул|надел|снял|осмотрел|показал|нажал|протянул|подош[её]л|сел|встал|вздохнул|попробовал|использовал|забрал|выдал|удалил|подлечил|вылечил)\p{L}*\b");
+  ReadSpan(m.Groups["name"],glyphs,output);
  }
  public void Highlight(Graphics g,string value,Font font,RectangleF rect,StringFormat format,float opacity=1){
   if(names==null){
@@ -2213,13 +2242,17 @@ sealed class PlayerPalette {
   }
   foreach(Match m in names.Matches(value)){
    Color c=Get(m.Value,Color.Empty);if(c.IsEmpty)continue;
-   using(var fmt=(StringFormat)format.Clone()){
-    fmt.SetMeasurableCharacterRanges(new[]{new CharacterRange(m.Index,m.Length)});
-    using(var region=g.MeasureCharacterRanges(value,font,rect,fmt)[0]){
-     var saved=g.Save();g.SetClip(region,CombineMode.Intersect);
-     using(var brush=new SolidBrush(Color.FromArgb(Math.Max(0,Math.Min(255,(int)(255*opacity))),c)))g.DrawString(value,font,brush,rect,format);
-     g.Restore(saved);
-    }
+   PaintRange(g,value,font,rect,format,m.Index,m.Length,c,opacity);
+
+  }
+ }
+ public static void PaintRange(Graphics g,string value,Font font,RectangleF rect,StringFormat format,int start,int length,Color color,float opacity){
+  using(var fmt=(StringFormat)format.Clone()){
+   fmt.SetMeasurableCharacterRanges(new[]{new CharacterRange(start,length)});
+   using(var region=g.MeasureCharacterRanges(value,font,rect,fmt)[0]){
+    var saved=g.Save();g.SetClip(region,CombineMode.Intersect);
+    using(var brush=new SolidBrush(Color.FromArgb(Math.Max(0,Math.Min(255,(int)(255*opacity))),color)))g.DrawString(value,font,brush,rect,fmt);
+    g.Restore(saved);
    }
   }
  }
@@ -2227,7 +2260,7 @@ sealed class PlayerPalette {
 class Archive {
  public static readonly string[] Names={"Все сообщения","Локальный","Отыгровки","Глобальный РП","Пейджер","Рация","OOC","LOOC","Безопасность","МГ","Прочее","Администрация"};
  public class Item {
-  public int Id,Channel; public string Role,Who,Body,Index;public DateTime Time;
+  public int Id,Channel; public string Role,Who,Body,Index;public DateTime Time;public Color NameColor;
  }
  public readonly PlayerPalette Palette=new PlayerPalette();
  public readonly List<Item> Rows=new List<Item>();
@@ -2241,7 +2274,7 @@ class Archive {
    if(Unread[c0]>0&&Unread[c0]>=Rows.Count(x=>x.Channel==c0)){Unread[c0]--;Unread[0]=Math.Max(0,Unread[0]-1);}
    Rows.RemoveAt(0);
   }
-  Rows.Add(new Item{Id=++Version,Channel=c,Role=role,Who=who,Body=body,Time=DateTime.Now,Index=Names[c]+" "+role+" "+who+" "+body});
+  Rows.Add(new Item{Id=++Version,Channel=c,Role=role,Who=who,NameColor=Palette.Get(who,Color.Empty),Body=body,Time=DateTime.Now,Index=Names[c]+" "+role+" "+who+" "+body});
   Unread[c]++;Unread[0]++;
  }
  public void Seen(int c){
@@ -2651,7 +2684,7 @@ class HistoryWindow:Form {
    int cw=(int)Math.Ceiling(g.MeasureString(channel,bold,1000,StringFormat.GenericTypographic).Width)+4;
    Txt(g,channel,bold,color,x,y+1,cw,21);
    string meta=(item.Role.Length>0&&item.Role!=Archive.Names[item.Channel]&&item.Role!="речь"&&item.Role!="РП"?item.Role+"  ·  ":"")+item.Who;
-   Txt(g,meta,bold,db.Palette.Get(item.Who,ink),x+cw+9,y+1,WrapWidth-cw-99,21);
+   Txt(g,meta,bold,item.NameColor.IsEmpty?db.Palette.Get(item.Who,ink):item.NameColor,x+cw+9,y+1,WrapWidth-cw-99,21);
 
    var bodyRect=new RectangleF(x,y+22,WrapWidth-90,h-30);
    using(var pen=new SolidBrush(ink))g.DrawString(item.Body,regular,pen,bodyRect,StringFormat.GenericTypographic);
@@ -3792,9 +3825,13 @@ sealed class ChatTracking {
   public PhysicalChatRow Best;public int Y,Stable;public DateTime Last;public bool Emitted;
  }
  sealed class Group {
-  public readonly List<Track> Rows=new List<Track>();public string Text="";
+  public readonly List<Track> Rows=new List<Track>();public readonly List<Color> Colors=new List<Color>();public string Text="";
   public Track Last{get{return Rows[Rows.Count-1];}}
-  public void Add(Track row){Text+=(Text.Length==0?"":" ")+row.Best.Text.Trim();Rows.Add(row);}
+  public void Add(Track row){
+   string raw=row.Best.Text,value=raw.Trim();int leading=raw.Length-raw.TrimStart().Length;
+   if(Text.Length>0){Text+=" ";Colors.Add(Color.Empty);}Text+=value;
+   Colors.AddRange(row.Best.Colors.Skip(leading).Take(value.Length));Rows.Add(row);
+  }
  }
  readonly List<Track> tracks=new List<Track>(); DateTime blankSince=DateTime.MinValue;
  static readonly Regex Header=new Regex(@"(?i)^(?:\[(?:Система безопасности|ПЕЙДЖЕР[^\]]*|РП-ЧАТ|DarkRP|IGS|[!#])\]|[\[(]L?OOC[\])]|[>\[]+РАЦИЯ|◄\||Колесо\s+Фортуны\b|\((?:Ш[её]пот|Крик)\))");
@@ -3907,7 +3944,8 @@ sealed class ChatTracking {
    // A continuation that starts at a missing previous row is not a new message.
    if(!Header.IsMatch(group.Text)&&!LocalAction.Starts(group.Text)&&!Speech.IsMatch(group.Text)&&Regex.IsMatch(group.Text,@"(?i)^(?:прочности|изначальное место|кислотные насосы|активировался\.\s+Причина|двери\s+осталось|приводили материал|повреждены\.|сервер[ау]\s*\|)"))continue;
    var message=new TrackedChatMessage{Text=group.Text};
-   foreach(var track in group.Rows){track.Emitted=true;PlayerPalette.ReadName(track.Best.Text,track.Best.Colors,message.Names);}result.Add(message);
+   foreach(var track in group.Rows)track.Emitted=true;
+   PlayerPalette.ReadName(group.Text,group.Colors,message.Names);result.Add(message);
   }
   return result;
  }
