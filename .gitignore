@@ -1,0 +1,14 @@
+/dist/
+/release/
+/bin/
+/obj/
+*.pfx
+*.p12
+*.key
+*.pem
+*.log
+*.dem
+*.user
+*.suo
+__pycache__/
+.vs/
