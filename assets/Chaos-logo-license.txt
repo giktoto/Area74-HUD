@@ -1,0 +1,5 @@
+Chaos Insurgency Logo by Fine und dandy.
+Source: https://commons.wikimedia.org/wiki/File:Chaos_Insurgency_Logo.svg
+SVG retrieved from the licensed SCP Wiki theme: https://scp-wiki.wikidot.com/theme:chaos
+License: Creative Commons Attribution-ShareAlike 4.0 International, https://creativecommons.org/licenses/by-sa/4.0/
+Changes: rasterized to a transparent PNG at 512 x 512 pixels; displayed at different sizes in the HUD. The logo and rasterized adaptation retain the CC BY-SA 4.0 license. The separate HUD code retains its own license.

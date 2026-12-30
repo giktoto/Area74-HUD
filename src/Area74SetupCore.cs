@@ -21,7 +21,7 @@ public sealed class SetupRecord {
  public List<SetupSetting> Settings=new List<SetupSetting>();
 }
 public static class SetupCore {
- public const string Version="2.56.0.0";
+ public const string Version="2.57.0.0";
  public const string FontName="Area74Mini63";
  public static readonly string[] RelativeFiles={@"resource\ChatScheme.res",@"resource\ClientScheme.res",@"resource\ui\BaseChat.res",@"resource\Area74Mini63.ttf",@"cfg\area74_menu.cfg",@"cfg\area74_history.cfg",@"cfg\area74_send.cfg",@"cfg\area74_boot.cfg"};
  static readonly Encoding Bytes=Encoding.GetEncoding(28591);
@@ -136,6 +136,7 @@ public static class SetupCore {
   uninstallPackage();File.Delete(StatePath(state));return conflicts;
  }
 }
+
 
 
 

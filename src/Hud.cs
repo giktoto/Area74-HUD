@@ -372,7 +372,7 @@ class MgLog {
      if(b!=10){if(pending.Count<8192)pending.Add((byte)b);continue;}
      string s=Encoding.UTF8.GetString(pending.ToArray()).TrimStart(' ','\t','\uFEFF').TrimEnd('\r');
      pending.Clear();
-     if(s.StartsWith("[DarkRP] ",StringComparison.OrdinalIgnoreCase)||RageTimer.IsRoar(s)||RageTimer.SessionBoundary(s))result.AppendLine(s);
+     if(s.StartsWith("[DarkRP] ",StringComparison.OrdinalIgnoreCase)||RageTimer.IsRoar(s)||RageTimer.SessionBoundary(s)||OwnRoleTracker.IsControlLine(s))result.AppendLine(s);
     }
    }
    return result.ToString();
@@ -528,7 +528,8 @@ class Dispatch {
  public DateTime At;
 }
 partial class Hud:Form {
- public List<Dispatch> messages=new List<Dispatch>();
+ public List<Dispatch> messages=new List<Dispatch>(),chaosMessages=new List<Dispatch>(),oocFeed=new List<Dispatch>();
+ public PlayerFaction Faction=PlayerFaction.Neutral;
  public bool alt;
  public bool AuditRecording;
  public List<Dispatch> mg=new List<Dispatch>(),chat=new List<Dispatch>();
@@ -641,7 +642,7 @@ partial class Hud:Form {
   if(!reader.Rows.Values.Any(e=>e.Id==next))
    reader.Rows[next+" ?"]=new Entry{Id=next,Block="",At=Now,Pending=true};
  }
- public void ResetFeeds(){Rage.Reset();Ae.Reset();reader.Rows.Clear();journal.Clear();previous.Clear();echoes.Clear();uncertainFrames.Clear();chatTracking.Clear();air.Clear();received.Clear();roles.Clear();roleSeen.Clear();lastReports.Clear();inactive.Clear();inactiveSince.Clear();history=false;foreach(var snapshot in snapshots)snapshot.Clear();localFeed.Clear();rpUntil=glowUntil=DateTime.MinValue;messages.Clear();mg.Clear();chat.Clear();}
+ public void ResetFeeds(){Rage.Reset();Ae.Reset();reader.Rows.Clear();journal.Clear();previous.Clear();echoes.Clear();uncertainFrames.Clear();chatTracking.Clear();air.Clear();received.Clear();roles.Clear();roleSeen.Clear();lastReports.Clear();inactive.Clear();inactiveSince.Clear();history=false;foreach(var snapshot in snapshots)snapshot.Clear();localFeed.Clear();rpUntil=glowUntil=DateTime.MinValue;messages.Clear();chaosMessages.Clear();oocFeed.Clear();mg.Clear();chat.Clear();}
  static string Clean(string s){return Regex.Replace(s.ToLowerInvariant(),@"[^\p{L}\d]","").Replace('а','a').Replace('о','o').Replace('е','e').Replace('с','c').Replace('р','p');}
  static bool Near(string a,string b){
   if(a==b)return true;
@@ -674,13 +675,13 @@ partial class Hud:Form {
   body=body.Trim();name=name.Trim();role=role.Trim();
   if(body.Length==0)return;
   string key=Clean(body);if(key=="")key=body;
-  int channel=list==messages?4:list==localFeed?(role=="действие"?2:1):list==mg?9:role=="РП"?3:role=="LOOC"?7:6;
+  int channel=list==messages?4:list==chaosMessages?12:list==localFeed?(role=="действие"?2:1):list==mg?9:role=="РП"?3:role=="LOOC"?7:6;
   Color nameColor=journal.Source==null?Color.Empty:journal.Source.NameColor(name);
   Color[] bodyColors=journal.Source==null?null:journal.Source.BodyColors(body);
   journal.Push(channel,role,name,body);
   if(!freshGrid)foreach(var old in list){
    if((Now-old.Seen).TotalSeconds>90||!SameSender(Clean(old.Name),Clean(name))||!Near(Clean(old.Role),Clean(role)))continue;
-   if(list==messages&&(old.Name!=name||old.Role!=role||old.Body!=body))continue;
+   if((list==messages||list==chaosMessages)&&(old.Name!=name||old.Role!=role||old.Body!=body))continue;
    if((role=="МГ"&&SameEvent(old.Body,body))||Near(old.Key,key)||((Now-old.Seen).TotalSeconds<15&&Fragment(old.Key,key))||((Now-old.At).TotalSeconds<10&&Math.Min(old.Key.Length,key.Length)>=4&&(key.StartsWith(old.Key)||old.Key.StartsWith(key)))){
     old.Seen=Now;
     if(!nameColor.IsEmpty)old.NameColor=nameColor;
@@ -692,7 +693,8 @@ partial class Hud:Form {
   }
   if(role=="РП"&&notify)rpUntil=Now.AddSeconds(6);
   if(role=="LOOC")glowUntil=Now.AddSeconds(6);
-  list.Insert(0,new Dispatch{Seen=Now,Role=role,Name=name,NameColor=nameColor,BodyColors=bodyColors,Body=body,Key=key,At=Now});
+  var dispatch=new Dispatch{Seen=Now,Role=role,Name=name,NameColor=nameColor,BodyColors=bodyColors,Body=body,Key=key,At=Now};list.Insert(0,dispatch);
+  if(list==chat&&(role=="OOC"||role=="LOOC")){oocFeed.Insert(0,dispatch);if(oocFeed.Count>24)oocFeed.RemoveAt(24);}
   if(list.Count>24)list.RemoveAt(24);
  }
  public void SecurityPager(string input){
@@ -780,12 +782,12 @@ partial class Hud:Form {
   using(var fmt=new StringFormat{Trimming=StringTrimming.EllipsisCharacter,FormatFlags=height<30?StringFormatFlags.NoWrap:StringFormatFlags.LineLimit})
    {var rect=new RectangleF(x,y,width,height);g.DrawString(value,f,b,rect,fmt);MessageColors.PaintBody(g,value,f,rect,fmt,colors);}
  }
- void Lower(Graphics g,double t){
-  var feed=alt?chat:messages;
-  Color aqua=Color.FromArgb(68,146,224),name=Color.FromArgb(141,233,204);
+ void Lower(Graphics g,double t,bool neutral=false){
+  bool chatMode=neutral||alt;var feed=neutral?oocFeed:alt?chat:Faction==PlayerFaction.Chaos?chaosMessages:messages;
+  Color aqua=Faction==PlayerFaction.Chaos?Color.FromArgb(98,174,137):Color.FromArgb(68,146,224),name=Color.FromArgb(141,233,204);
   bool fresh=feed.Count>0&&(Now-feed[0].At).TotalSeconds<5;
   for(int j=0;j<4;j++)Fill(g,fresh?amber:jade,42+j*5,238-3*j,3,5+j*3);
-  TextAt(g,alt?"ОБЩИЙ ЧАТ  /  ЛОКАЛЬНЫЙ  /  РП":"ПЕЙДЖЕР ОХРАНЫ",68,234,16,ice,true);
+  TextAt(g,neutral?"НРП-ЧАТ  /  OOC  /  LOOC":alt?"ОБЩИЙ ЧАТ  /  ЛОКАЛЬНЫЙ  /  РП":Faction==PlayerFaction.Chaos?"ПЕЙДЖЕР ПХ":"ПЕЙДЖЕР ОХРАНЫ",68,234,16,ice,true);
   TextAt(g,fresh?"НОВОЕ":feed.Count>0?"ПРИНЯТО":"ОЖИДАНИЕ",536,234,14,fresh?amber:gray,true,2,true);
   Fill(g,Steel(49),40,251,496,1);
   if(feed.Count==0)TextAt(g,"Нет сообщений",288,372,19,gray,false,1);
@@ -794,12 +796,12 @@ partial class Hud:Form {
    int lines=1;
    using(var f=new Font("Segoe UI",16,GraphicsUnit.Pixel))if(g.MeasureString(d.Body,f).Width>480)lines=2;
    int height=46+21*(lines-1);
-   if(y+height>493)break;
-   bool system=!alt&&d.Role=="Система безопасности";
+   if(y+height>(neutral?693:493))break;
+   bool system=!chatMode&&d.Role=="Система безопасности";
    Color lineColor=system?amber:aqua;
    Fill(g,A(lineColor,y==255&&fresh?(int)(175+75*Math.Sin(t*5)):145),38,y+3,3,height-8);
-   Field(g,d.Role,49,y,alt?62:231,23,15,system?amber:d.Role=="РП"?Color.Gold:d.Role=="LOOC"?amber:aqua,true);
-   if(!system)Field(g,d.Name,alt?114:282,y,alt?344:183,23,15,d.NameColor.IsEmpty?name:MessageColors.Display(d.NameColor),true);
+   Field(g,d.Role,49,y,chatMode?62:231,23,15,system?amber:d.Role=="РП"?Color.Gold:d.Role=="LOOC"?amber:aqua,true);
+   if(!system)Field(g,d.Name,chatMode?114:282,y,chatMode?344:183,23,15,d.NameColor.IsEmpty?name:MessageColors.Display(d.NameColor),true);
    TextAt(g,d.At.ToLocalTime().ToString("HH:mm:ss"),537,y+11,14,gray,false,2,true);
    Field(g,d.Body,49,y+19,490,lines*22+2,16,ice,false,d.BodyColors);
    y+=height;
@@ -811,7 +813,7 @@ partial class Hud:Form {
  public HudChatLayout ChatLayout=new HudChatLayout(100);
  public bool ExpandCameras=true,ScrollCameras;
  int CameraExtra{get{return Math.Max(0,capacity-3)*50;}}
- public bool ScrollActive{get{return !alt&&ScrollCameras&&PanelEntries().Count()>3;}}
+ public bool ScrollActive{get{return Faction==PlayerFaction.Foundation&&!alt&&ScrollCameras&&PanelEntries().Count()>3;}}
  DateTime scrollLast=DateTime.MinValue;
  double scrollPhase;
  readonly List<string> scrollOrder=new List<string>();
@@ -825,7 +827,7 @@ partial class Hud:Form {
   var entries=Enumerable.ToArray(normal);
   return entries.Concat(Ae.Breaches.Where(id=>!entries.Any(e=>e.Id==id)).Select(id=>new Entry{Id=id,Block="",Pending=true,At=Ae.Since(id)}));
  }
- public int Pages {get{return ScrollCameras?1:Math.Max(1,(PanelEntries().Count()+capacity-1)/capacity);}}
+ public int Pages {get{return Faction!=PlayerFaction.Foundation||ScrollCameras?1:Math.Max(1,(PanelEntries().Count()+capacity-1)/capacity);}}
  protected override bool ShowWithoutActivation {get{return true;}}
  protected override CreateParams CreateParams{
   get{var p=base.CreateParams;p.ExStyle|=0x08000000|0x80000|0x20|0x80;return p;}
@@ -845,7 +847,7 @@ partial class Hud:Form {
   double k=area.Height/480.0;
   double baseHeight=ChatLayout.Height*k;
   int count=PanelEntries().Count();int max=Math.Max(3,3+(int)Math.Floor((area.Height/baseHeight-1)*518/50));
-  capacity=!alt&&ExpandCameras&&!ScrollCameras?Math.Min(Math.Max(3,count),max):3;
+  capacity=Faction==PlayerFaction.Foundation&&!alt&&ExpandCameras&&!ScrollCameras?Math.Min(Math.Max(3,count),max):3;
   page=Math.Min(page,Pages-1);
   int height=(int)(baseHeight*(518+CameraExtra)/518.0);
   Bounds=new Rectangle(area.Left,area.Bottom-height,(int)(ChatLayout.Width*k),height);
@@ -903,26 +905,33 @@ partial class Hud:Form {
  }
  static readonly Bitmap badge=LoadBadge();
  public static void Mark(Graphics g,Color ink,Color light,double t){
-  using(var navy=new SolidBrush(Color.FromArgb(15,21,41)))g.FillPolygon(navy,Hex(52));
-  using(var pen=new Pen(Color.White,4.2f))g.DrawPolygon(pen,Hex(52));
-  using(var pen=new Pen(Color.FromArgb(255,77,5),2.9f))g.DrawPolygon(pen,Hex(30));
-  var st=g.Save();
-  g.InterpolationMode=InterpolationMode.HighQualityBicubic;
-  // Original trefoil, centered on the centroid of its three tips.
+  var state=g.Save();g.InterpolationMode=InterpolationMode.HighQualityBicubic;
+  g.ScaleTransform(104f/128,104f/128);g.TranslateTransform(-64,-64);
   using(var path=new GraphicsPath()){
-   path.AddPolygon(new[]{P(0,-25),P(10,-16),P(10,-5),P(22,9),P(22,13),P(12,15),P(0,10),P(-12,15),P(-22,13),P(-22,9),P(-10,-5),P(-10,-16)});
-   g.SetClip(path,CombineMode.Intersect);
-   g.DrawImage(badge,-54f,-54.4f,108f,108f);
-  }
-  g.Restore(st);
-  // Fixed axes, one gentle 4.8-second stroke. t=0 is the resting position.
-  float shift=(float)(1.25*(1-Math.Cos(t*Math.PI/2.4)));
-  for(int n=0;n<3;n++){
-   var axis=g.Save();
-   g.RotateTransform(120*n);
-   g.FillPolygon(Brushes.White,new[]{P(-3.9,29.3+shift),P(3.9,29.3+shift),P(0,14.4+shift)});
-   g.Restore(axis);
-  }
+   path.AddPolygon(new[]{P(32,9.5),P(96,9.5),P(127,64),P(96,118.5),P(32,118.5),P(.5,64)});
+   g.SetClip(path,CombineMode.Intersect);g.DrawImage(badge,0,0,128,128);
+  }g.Restore(state);
+ }
+ static Bitmap LoadChaos(){using(var stream=typeof(Hud).Assembly.GetManifestResourceStream("chaos.png"))using(var img=new Bitmap(stream))return new Bitmap(img);}
+ static readonly Bitmap chaosBadge=LoadChaos();
+ static float Bounce(double seconds,float distance,float velocity){double phase=(seconds*velocity)%(2*distance);return (float)(phase<=distance?phase:2*distance-phase);}
+ void ChaosScreen(Graphics g,double time){
+  const int width=66;var r=new RectangleF(158,31,381,148);var state=g.Save();g.SetClip(r,CombineMode.Intersect);
+  float x=r.X+Bounce(time,r.Width-width,21),y=r.Y+Bounce(time,r.Height-width,13);
+  g.DrawImage(chaosBadge,x,y,width,width);g.Restore(state);
+ }
+ void NeutralPanel(Graphics g,double t){
+  // The full footprint conceals the raw encoded chat. It is now one NRP history panel.
+  var hull=new[]{P(0,23),P(25,1),P(552,1),P(576,23),P(576,519),P(0,519)};
+  using(var brush=new LinearGradientBrush(new Rectangle(0,0,576,518),Steel(48),Steel(11),86f))g.FillPolygon(brush,hull);
+  Line(g,Steel(77),1.5f,P(0,23),P(25,1),P(552,1),P(576,23));
+  var panel=new[]{P(19,31),P(40,10),P(538,10),P(557,29),P(557,478),P(539,496),P(35,496),P(19,480)};
+  using(var brush=new SolidBrush(Color.FromArgb(8,17,22)))g.FillPolygon(brush,panel);
+  using(var pen=new Pen(Steel(5),3))g.DrawPolygon(pen,panel);
+  Line(g,Steel(77),1,P(18,481),P(34,498),P(540,498),P(559,479));
+  for(int y=51;y<487;y+=4)Fill(g,A(ice,4),32,y,510,1);
+  var state=g.Save();g.TranslateTransform(0,-200);Lower(g,t,true);g.Restore(state);
+  if(AuditRecording){using(var ink=new SolidBrush(red))g.FillEllipse(ink,499,9,6,6);TextAt(g,"REC",511,12,10,red,true,0,true);}
  }
  static Bitmap Metal(){
   var img=new Bitmap(1152,1036);
@@ -971,9 +980,10 @@ partial class Hud:Form {
   g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
   int extra=CameraExtra;
   g.ScaleTransform(Width/576f,Height/(518f+extra));
+  if(Faction==PlayerFaction.Neutral){NeutralPanel(g,t);return;}
   var all=Enumerable.ToArray(PanelEntries().OrderBy(e=>e.Id=="SCP-797"?1:0).ThenBy(e=>Ae.IsBreach(e.Id)?0:1).ThenBy(e=>(now-e.At).TotalSeconds>120).ThenBy(Ratio).ThenBy(e=>e.Id));
   var alarm=all.Any(e=>Ae.IsBreach(e.Id)||Ratio(e)<=.3&&(now-e.At).TotalSeconds<=120);
-  var color=alarm?red:jade;
+  var color=Faction==PlayerFaction.Chaos?Color.FromArgb(85,170,126):alarm?red:jade;
   if(extra==0)g.DrawImage(casing,0,0,576,518);
   else {
    const int cut=165;
@@ -996,7 +1006,7 @@ partial class Hud:Form {
    Color c=n==0?Color.FromArgb(255,222,38):n==1?Color.FromArgb(235,116,40):Color.FromArgb(29,172,80);
    Color dormant=n==0?Color.FromArgb(86,76,29):n==1?Color.FromArgb(88,53,33):Color.FromArgb(15,53,32);
    Fill(g,dormant,570,y,5,height);
-   double left=((n==0?rpUntil:n==1?glowUntil:Ae.IntrusionUntil)-now).TotalSeconds;
+   double left=((n==0?rpUntil:n==1?glowUntil:Faction==PlayerFaction.Foundation?Ae.IntrusionUntil:DateTime.MinValue)-now).TotalSeconds;
    if(left<=0)continue;
    float power=n==2?.82f:motion?(float)(Math.Min(1,left*2)*(.82+.18*Math.Cos(left*3))):.85f;
    using(var glow=new LinearGradientBrush(new Rectangle(551,0,26,1),A(c,0),A(c,(int)(92*power)),0f))
@@ -1009,10 +1019,10 @@ partial class Hud:Form {
   float cx=(float)Math.Round(510*sx)/sx,cy=(float)Math.Round(74*sy)/sy;
   g.TranslateTransform(cx,cy);
   g.ScaleTransform(.94f,.94f*sx/sy);
-  Mark(g,ice,color,t);g.Restore(state);
+  if(Faction==PlayerFaction.Chaos)g.DrawImage(chaosBadge,-52,-52,104,104);else Mark(g,ice,color,t);g.Restore(state);
   using(var brush=new SolidBrush(ice))
   using(var label=new GraphicsPath()){
-   label.AddString("Area 74",word.FontFamily,(int)word.Style,word.Size,PointF.Empty,StringFormat.GenericTypographic);
+   label.AddString(Faction==PlayerFaction.Chaos?"ПХ":"Area 74",word.FontFamily,(int)word.Style,word.Size,PointF.Empty,StringFormat.GenericTypographic);
    RectangleF box=label.GetBounds();
    state=g.Save();
    g.TranslateTransform(cx+.25f/sx-box.Left-box.Width/2,147-box.Top-box.Height/2);
@@ -1039,6 +1049,7 @@ partial class Hud:Form {
    }
    return;
   }
+  if(Faction==PlayerFaction.Chaos){ChaosScreen(g,motion?now.TimeOfDay.TotalSeconds:0);return;}
   if(Pages>1)TextAt(g,(page+1)+" / "+Pages,543,29,14,color,true,2,true);
   if(all.Length==0)TextAt(g,"—",348,115,22,gray,true,1);
   var clip=g.Save();g.SetClip(new RectangleF(146,32,411,150+extra),CombineMode.Intersect);
@@ -1973,6 +1984,9 @@ partial class Controller:ApplicationContext{
  Timer tick=new Timer{Interval=45};
  NotifyIcon tray=new NotifyIcon();
  readonly MgLog mgLog=new MgLog();
+ readonly OwnRoleTracker ownRole=new OwnRoleTracker();
+ readonly ToolStripLabel ownRoleLabel=new ToolStripLabel("Игрок: —");
+ DateTime nextIdentity,nextNameConfig;bool identityBusy;string identityRoot;
  readonly GameAudioFocus gameAudio=new GameAudioFocus();
  readonly ToolStripMenuItem muteBackground=new ToolStripMenuItem("Отключать звук GMod вне игры"){CheckOnClick=true,Checked=true};
  DateTime nextLog,nextSignal;
@@ -2048,7 +2062,7 @@ partial class Controller:ApplicationContext{
  async void ExitWithGame(){
   if(exitingGame||closing)return;exitingGame=true;tick.Stop();HideDocks();hud.Hide();radio.Hide();local.Hide();rageOverlay.Hide();
   // The engine normally closes the demo itself. Finish its report if available.
-  for(int i=0;i<80&&(auditBusy||layoutBusy);i++)await Task.Delay(100);
+  for(int i=0;i<80&&(auditBusy||layoutBusy||identityBusy);i++)await Task.Delay(100);
   if(recording!=null&&!auditBusy){
    for(int i=0;i<30&&!ReadyDemo();i++)await Task.Delay(100);
    if(ReadyDemo()){string file=recording;var rows=hud.sample;var observed=hud.sampleUnverified;try{await Task.Run(()=>DemoAudit.Check(file,rows,observed));recording=null;}catch(Exception e){Warn("Демо сохранено: "+e.Message);}}
@@ -2072,7 +2086,7 @@ partial class Controller:ApplicationContext{
    if(target!=found||pid!=id){
     historyEpoch++;Release();signal.Dispose();if(found!=IntPtr.Zero){signal.Start(id);mgLog.Start(id);}target=found;pid=id;attempted=sendBack=false;writing=false;
     hud.ResetFeeds();hud.reader.Rows.Clear();hud.page=0;
-    ReadGameLayout(id);minimizedAt=DateTime.MinValue;
+    ReadGameLayout(id);StartOwnRole(id);minimizedAt=DateTime.MinValue;
     Status(found==IntPtr.Zero?"Ожидание GMod":"Подключение к окну GMod");
    }
   }
@@ -2082,6 +2096,11 @@ partial class Controller:ApplicationContext{
   if(now>=nextLog){
    nextLog=now.AddMilliseconds(200);
    string updates=mgLog.Poll();
+   if(now>=nextNameConfig){nextNameConfig=now.AddSeconds(3);string beforeName=ownRole.Nickname;ownRole.RefreshConfig();if(beforeName!=ownRole.Nickname)nextIdentity=now;}
+   if(updates.Length!=0){
+    if(updates.Split('\n').Any(line=>line.StartsWith("Connected to ",StringComparison.OrdinalIgnoreCase)||OwnRoleTracker.IsControlLine(line.Trim()))){hud.ResetFeeds();nextIdentity=now;}
+    if(ownRole.Observe(updates)&&ownRole.NeedsStatus)nextIdentity=now;
+   }ApplyFaction();
    if(!paused&&updates.Length!=0){hud.Social(updates);hud.Invalidate();}
    else if(paused&&updates.Length!=0)foreach(string line in updates.Split('\n'))hud.Rage.Observe(line.Trim(),now);
   }
@@ -2105,11 +2124,12 @@ partial class Controller:ApplicationContext{
   }
   if(composing){if(radio.Visible)radio.Hide();if(!game&&GetForegroundWindow()!=IntPtr.Zero){uint owner;GetWindowThreadProcessId(GetForegroundWindow(),out owner);if(owner!=System.Diagnostics.Process.GetCurrentProcess().Id){hud.Hide();local.Hide();}}return;}
   bool chord=game&&Press(17)&&Press(16)&&Press(119);
-  if(chord&&!auditKey&&terminal==null&&!writing&&!layoutBusy)Audit(recording==null);
+  if(chord&&!auditKey&&terminal==null&&!writing&&!layoutBusy&&!identityBusy)Audit(recording==null);
   auditKey=chord;
   if(auditBusy){HideDocks();if(!paused&&now>=next){next=now.AddMilliseconds(160);Read(h);}return;}
-  if(layoutBusy)return;
+  if(layoutBusy||identityBusy)return;
   if(game&&layoutPending&&!busy&&!positionBusy&&!composing&&!writing&&terminal==null){ApplyChatScale(h,pid);return;}
+  if(game&&!positionBusy&&!writing&&!composing&&terminal==null&&now>=nextIdentity){ProbeOwnRole(h,pid);return;}
   bool wheel=signal.Poll()&&game;
   if(terminal!=null){
    if(hud.Visible&&!enabled)hud.Hide();
@@ -2136,7 +2156,7 @@ partial class Controller:ApplicationContext{
    return;
   }
   f9=hot;
-  if(hud.alt!=(game&&Press(18))){hud.alt=!hud.alt;hud.Invalidate();}
+  if(hud.alt!=(game&&hud.Faction!=PlayerFaction.Neutral&&Press(18))){hud.alt=!hud.alt;hud.Invalidate();}
   bool a=game&&Press(118);
   if(a&&!f7){
    if(Press(16)){hud.page=(hud.page+1)%hud.Pages;hud.Invalidate();}
@@ -2152,7 +2172,7 @@ partial class Controller:ApplicationContext{
    if(rageOverlay.Visible)rageOverlay.Hide();
    if(radio.Visible)radio.Hide();if(local.Visible)local.Hide();if(hud.Visible)hud.Hide();return;
   }
-  r.Location=pos;hud.Fit(r);local.Sync(r);SyncRegular(r);rageOverlay.Sync(r,hud.motion);
+  r.Location=pos;hud.Fit(r);local.Sync(r);SyncRegular(r);if(hud.Faction==PlayerFaction.Foundation)rageOverlay.Sync(r,hud.motion);else if(rageOverlay.Visible)rageOverlay.Hide();
   if(!hud.Visible&&GetForegroundWindow()==h){hud.Show();PermissionWindow.State="Visible "+hud.Typeface+(PermissionWindow.Approved?" Borderless":"");PermissionWindow.Report();}
   if(hud.Visible&&now>=restore){SetWindowPos(hud.Handle,new IntPtr(-1),0,0,0,0,0x13);restore=now.AddSeconds(2);}
   
@@ -2175,6 +2195,7 @@ partial class Controller:ApplicationContext{
   };
 
   checkButton.Click+=delegate{Audit(recording==null);};
+  menu.Items.Add(ownRoleLabel);
   menu.Items.Add("Подключиться к Etern1tyGaming",null,delegate{try{Area74Steam.Connect();}catch(Exception e){Warn(e.Message);}});
   menu.Items.Add(checkButton);
   dockTest.CheckedChanged+=delegate{if(!dockTest.Checked)HideDocks();};
@@ -2194,7 +2215,7 @@ partial class Controller:ApplicationContext{
   menu.Items.Add(pause);
   menu.Items.Add("Сбросить показания",null,delegate{hud.ResetFeeds();hud.reader.Rows.Clear();hud.page=0;hud.Invalidate();});
   menu.Items.Add("Показать панель",null,delegate{writing=false;enabled=true;restore=DateTime.MinValue;});
-  menu.Items.Add("Выход",null,delegate{if(auditBusy||layoutBusy)return;if(recording!=null&&MessageBox.Show("Выйти без проверки? Демо останется на диске. Если игра ещё пишет, введи stop в консоли.","Area 74",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;ExitThread();});
+  menu.Items.Add("Выход",null,delegate{if(auditBusy||layoutBusy||identityBusy)return;if(recording!=null&&MessageBox.Show("Выйти без проверки? Демо останется на диске. Если игра ещё пишет, введи stop в консоли.","Area 74",MessageBoxButtons.YesNo)!=DialogResult.Yes)return;ExitThread();});
   tray.Text="SCP · ожидание GMod";tray.Icon=SystemIcons.Information;
   tray.ContextMenuStrip=menu;tray.Visible=true;
   tick.Tick+=delegate{Update();};tick.Start();
@@ -2300,7 +2321,7 @@ static class MessageColors {
  }
 }
 class Archive {
- public static readonly string[] Names={"Все сообщения","Локальный","Отыгровки","Глобальный РП","Пейджер","Рация","OOC","LOOC","Безопасность","МГ","Прочее","Администрация"};
+ public static readonly string[] Names={"Все сообщения","Локальный","Отыгровки","Глобальный РП","Пейджер","Рация","OOC","LOOC","Безопасность","МГ","Прочее","Администрация","Пейджер ПХ"};
  public class Item {
   public int Id,Channel; public string Role,Who,Body,Index;public DateTime Time;public Color NameColor;public Color[] BodyColors;
  }
@@ -2309,7 +2330,7 @@ class Archive {
  public readonly int[] Unread=new int[Names.Length];
  public readonly int[] Position=new int[Names.Length];
  public int Version,Selected;
- public void Clear(){Source=null;Rows.Clear();Array.Clear(Unread,0,11);Array.Clear(Position,0,11);Version++;}
+ public void Clear(){Source=null;Rows.Clear();Array.Clear(Unread,0,Unread.Length);Array.Clear(Position,0,Position.Length);Version++;}
  public void Push(int c,string role,string who,string body){
   if(Rows.Count>=10000){
    int c0=Rows[0].Channel;
@@ -2320,7 +2341,7 @@ class Archive {
   Unread[c]++;Unread[0]++;
  }
  public void Seen(int c){
-  if(c==0)Array.Clear(Unread,0,11);
+  if(c==0)Array.Clear(Unread,0,Unread.Length);
   else {Unread[0]=Math.Max(0,Unread[0]-Unread[c]);Unread[c]=0;}
  }
 }
@@ -2437,7 +2458,7 @@ partial class Hud{
    }else if(Regex.IsMatch(line,@"(?i)^\[ПЕЙДЖЕР")){
 
     var m=Regex.Match(line,@"(?i)^\[ПЕЙДЖЕР(?:\s+([^\]]+))?\]\s*(?:(.+?)\s+[-–—]\s+)?(.{1,60}?):\s+(.+)$");
-    if(m.Success)Add(messages,m.Groups[2].Success?m.Groups[2].Value:m.Groups[1].Value,m.Groups[3].Value,m.Groups[4].Value);
+    if(m.Success){string role=m.Groups[2].Success?m.Groups[2].Value:m.Groups[1].Value;Add(OwnRoleTracker.ChaosPager(m.Groups[1].Value,role)?chaosMessages:messages,role,m.Groups[3].Value,m.Groups[4].Value);}
     else journal.Push(4,"","",line);
    }else if(!line.StartsWith("[DarkRP]"))Social(line);
    if(before==journal.Version&&AeProtocol.Read(line)==null&&!line.StartsWith("[DarkRP]")&&!Regex.IsMatch(line,@"(?i)^(КС\s*:|\[?\d+\s*/|прочности)"))journal.Push(10,"","",line);
@@ -2482,7 +2503,7 @@ class HistoryWindow:Form {
  readonly Font title=new Font("Consolas",21,FontStyle.Bold,GraphicsUnit.Pixel);
  readonly Font mono=new Font("Consolas",13,FontStyle.Regular,GraphicsUnit.Pixel);
  static readonly Color mint=Color.FromArgb(92,198,255),ink=Color.FromArgb(217,235,252),dim=Color.FromArgb(137,178,211);
- static readonly Color[] tones={mint,ink,Color.Thistle,Color.Khaki,Color.FromArgb(140,193,205),Color.FromArgb(158,201,133),Color.LightSteelBlue,Color.DarkSalmon,Color.FromArgb(255,154,75),mint,dim,Color.FromArgb(241,164,103)};
+ static readonly Color[] tones={mint,ink,Color.Thistle,Color.Khaki,Color.FromArgb(140,193,205),Color.FromArgb(158,201,133),Color.LightSteelBlue,Color.DarkSalmon,Color.FromArgb(255,154,75),mint,dim,Color.FromArgb(241,164,103),Color.FromArgb(118,201,158)};
  int ch,version=-1,total,hover=-1,baseY,latest,downY=-1;double scroll,dest,indicator,slide;bool closing,returnGame=true;
  readonly System.Diagnostics.Stopwatch time=System.Diagnostics.Stopwatch.StartNew();
  long flash,last,closeAt,lastFocusAttempt=-1000;double outsideSince=-1;bool uArmed;
@@ -3278,11 +3299,11 @@ partial class Controller {
   positionFile=null;positionPayload=null;positionOriginal=null;
  }
  async Task WaitPosition(){
-  while(positionBusy&&!closing)await Task.Delay(20);
+  while((positionBusy||identityBusy)&&!closing)await Task.Delay(20);
  }
  void HideDocks(){positionFastTick.Stop();if(dockOverlay.Visible)dockOverlay.Hide();}
  async void PollPosition(IntPtr window,uint id){
-  if(positionBusy||layoutBusy||closing||!dockTest.Checked||composing||auditBusy||terminal!=null||GetForegroundWindow()!=window)return;
+  if(positionBusy||identityBusy||layoutBusy||closing||!dockTest.Checked||composing||auditBusy||terminal!=null||GetForegroundWindow()!=window)return;
   var now=DateTime.UtcNow;
   bool inside=playerPosition!=null&&playerPosition.InChamber&&(now-playerPosition.At).TotalMilliseconds<FreshPositionMilliseconds()&&HasDamagedSegments();
   int rate=frequencies.PositionRate(inside);
@@ -3361,7 +3382,7 @@ partial class Controller {
   }
  }
  void UpdateDocks(IntPtr window,uint id,DateTime now,bool active){
-  if(closing||!active||!dockTest.Checked||!enabled||paused||terminal!=null||composing||auditBusy){
+  if(closing||hud.Faction!=PlayerFaction.Foundation||!active||!dockTest.Checked||!enabled||paused||terminal!=null||composing||auditBusy){
    HideDocks();return;
   }
   var cursor=new CI{size=Marshal.SizeOf(typeof(CI))};
@@ -3530,10 +3551,11 @@ partial class Controller {
   if(closing||!hud.Visible||(!hud.motion&&!hud.ScrollActive)||!enabled||writing||composing||terminal!=null||GetForegroundWindow()!=target)return;
   hud.Invalidate();
   if(rageOverlay.Visible)rageOverlay.Animate();
-  if(hud.air.Count!=0&&!normalArea.IsEmpty)radio.Sync(normalArea);
+  if(hud.Faction!=PlayerFaction.Neutral&&hud.air.Count!=0&&!normalArea.IsEmpty)radio.Sync(normalArea);
  }
  void SyncRegular(Rectangle area){
   bool changed=normalArea!=area;normalArea=area;
+  if(hud.Faction==PlayerFaction.Neutral){if(radio.Visible)radio.Hide();radioHead=null;radioCount=-1;normalClock.SetRate(NormalRenderRate(area));return;}
   var head=hud.air.Count==0?null:hud.air[0];
   if(changed||head!=radioHead||radioCount!=hud.air.Count||(head!=null&&!radio.Visible)||(head==null&&radio.Visible)){
    radioHead=head;radioCount=hud.air.Count;radio.Sync(area);
@@ -4093,3 +4115,107 @@ sealed class ChatTracking {
 
 
 
+
+enum PlayerFaction {Neutral,Foundation,Chaos}
+sealed class OwnRoleTracker {
+ public string Nickname{get;private set;}
+ public string Role{get;private set;}
+ public bool Confirmed{get;private set;}
+ public bool NeedsStatus{get;private set;}
+ string root,configName;
+ bool onServer;
+ public PlayerFaction Faction{get{return Confirmed&&onServer?Classify(Role):PlayerFaction.Neutral;}}
+ static readonly Regex Job=new Regex(@"^\[DarkRP\]\s+(.+?)\s+стал[а]?\s+(.+)!\s*$",RegexOptions.IgnoreCase);
+ static readonly Regex NameSetting=new Regex(@"(?im)^\s*name\s+""([^""\r\n]+)""");
+ static readonly Regex NameReply=new Regex(@"(?im)^\s*""?name""?\s*=\s*""([^""\r\n]+)""");
+ static readonly Regex Connect=new Regex(@"(?i)^Connected to\s+(\S+)");
+ static readonly Regex StatusAddress=new Regex(@"(?im)^udp/ip\s*:\s*(\S+)");
+ static readonly Regex StatusName=new Regex(@"(?m)^#\s+\d+\s+""([^""\r\n]+)""\s+\S+");
+ static bool IsServer(string address){return String.Equals(address.TrimEnd('.'),Area74Steam.Server,StringComparison.OrdinalIgnoreCase);}
+ public static bool IsControlLine(string line){return line.StartsWith("Connecting to ",StringComparison.OrdinalIgnoreCase)||line.StartsWith("Restoring gamemode to sandbox",StringComparison.OrdinalIgnoreCase)||line.StartsWith("Disconnected from server",StringComparison.OrdinalIgnoreCase);}
+ public static PlayerFaction Classify(string role){
+  string value=(role??"").Trim();
+  if(Regex.IsMatch(value,@"(?i)\bПХ\b|повстан(?:ец|цев|цы)\s+хаоса|Chaos\s+Insurgency"))return PlayerFaction.Chaos;
+  if(Regex.IsMatch(value,@"(?i)^(?:SCP\b|Класс\s*[DД]\b|НОН[- ]РП|Наблюдатель|МОК\b)"))return PlayerFaction.Neutral;
+  if(Regex.IsMatch(value,@"(?i)^(?:Работник(?:\s+фонда)?|Уборщик|Грузчик|Робот-пылесос|Лаборант|Специалист по содержанию|Техник КС|Автономный Экзоскелет|Офисный клерк|Уч[её]ный\s*\([ABCАВС]\)|Уч[её]ный|Старший научный сотрудник(?:\([ABCАВС]\))?|Сотрудник фонда|Младший научный сотрудник|Научный сотрудник|Медицинский сотрудник|Инженер фонда|Начальник сектора|Директор(?:\s+.*)?|МОГ\b.*|.+\b(?:СБ|ТГ|СВБ)\b.*)$"))return PlayerFaction.Foundation;
+  return PlayerFaction.Neutral;
+ }
+ public static bool ChaosPager(string header,string profession){return Regex.IsMatch(header??"",@"(?i)\bПХ\b|хаос|Chaos|Insurgency")||Classify(profession)==PlayerFaction.Chaos;}
+ public OwnRoleTracker(){Reset();}
+ public void Reset(){root=null;configName=null;Nickname="";Role="";Confirmed=false;NeedsStatus=true;onServer=false;}
+ public void Open(string directory,DateTime gameStarted){
+  Reset();root=directory;RefreshConfig();
+  if(String.IsNullOrEmpty(root))return;
+  try{string log=Path.Combine(root,"console.log");if(File.Exists(log)&&File.GetLastWriteTimeUtc(log)>=gameStarted.AddSeconds(-1))Replay(log);}catch(IOException){}catch(UnauthorizedAccessException){}
+ }
+ void Replay(string log){
+  using(var f=new FileStream(log,FileMode.Open,FileAccess.Read,FileShare.ReadWrite|FileShare.Delete)){
+   f.Position=Math.Max(0,f.Length-8*1024*1024);using(var r=new StreamReader(f,Encoding.UTF8)){if(f.Position>0)r.ReadLine();string line;while((line=r.ReadLine())!=null)ObserveLine(line);}
+  }
+  Confirmed=false;NeedsStatus=true;
+ }
+ public void RefreshConfig(){
+  if(String.IsNullOrEmpty(root))return;
+  try{var match=NameSetting.Match(File.ReadAllText(Path.Combine(root,"cfg","config.cfg"),Encoding.UTF8));if(!match.Success)return;string value=match.Groups[1].Value.Trim();if(value.Length==0||value==configName)return;configName=value;SetName(value);}catch(IOException){}catch(UnauthorizedAccessException){}
+ }
+ void SetName(string name){
+  if(String.IsNullOrWhiteSpace(name)||String.Equals(name,Nickname,StringComparison.Ordinal))return;
+  bool previousIdentityConfirmed=Confirmed&&onServer;
+  Nickname=name.Trim();Confirmed=false;NeedsStatus=true;if(!previousIdentityConfirmed)Role="";
+  // The local player may rename without changing role. When initial identity was unavailable, recover the last event in the current connection.
+  if(String.IsNullOrEmpty(Role)&&onServer&&root!=null)try{Replay(Path.Combine(root,"console.log"));}catch(IOException){}catch(UnauthorizedAccessException){}
+ }
+ public bool Observe(string updates){
+  string before=Nickname+"\n"+Role+"\n"+Faction;foreach(string line in updates.Split('\n'))ObserveLine(line.Trim());
+  return before!=Nickname+"\n"+Role+"\n"+Faction;
+ }
+ void ObserveLine(string line){
+  var connected=Connect.Match(line);
+  if(connected.Success){Role="";onServer=IsServer(connected.Groups[1].Value);Confirmed=false;NeedsStatus=onServer;return;}
+  if(IsControlLine(line)||line.StartsWith("Disconnect: ",StringComparison.OrdinalIgnoreCase)){
+   Role="";onServer=false;Confirmed=false;NeedsStatus=true;return;
+  }
+  if(!onServer||Nickname.Length==0)return;
+  var role=Job.Match(line);
+  if(role.Success&&String.Equals(role.Groups[1].Value.Trim(),Nickname,StringComparison.Ordinal))Role=role.Groups[2].Value.Trim();
+ }
+ public void ProbeResult(string response,bool status){
+  var name=NameReply.Match(response);if(name.Success)SetName(name.Groups[1].Value);
+  if(!status)return;
+  var address=StatusAddress.Match(response);bool valid=address.Success&&IsServer(address.Groups[1].Value);
+  if(!valid){onServer=false;Confirmed=false;Role="";NeedsStatus=true;return;}
+  // There is no unique identifier in DarkRP role announcements. Refuse to guess when the nickname is duplicated.
+  int count=StatusName.Matches(response).Cast<Match>().Count(x=>String.Equals(x.Groups[1].Value,Nickname,StringComparison.Ordinal));
+  onServer=true;Confirmed=Nickname.Length>0&&count==1;NeedsStatus=!Confirmed;
+ }
+ public string Caption{get{return "Игрок: "+(Nickname.Length==0?"—":Nickname)+" · "+(Role.Length==0?"роль неизвестна":Role)+(Role.Length>0&&!Confirmed?" (не подтверждена)":"");}}
+}
+
+partial class Controller {
+ void StartOwnRole(uint id){
+  ownRole.Reset();identityRoot=null;nextIdentity=DateTime.MinValue;nextNameConfig=DateTime.MinValue;
+  if(id!=0)try{using(var game=System.Diagnostics.Process.GetProcessById((int)id)){identityRoot=Path.Combine(Path.GetDirectoryName(game.MainModule.FileName),"garrysmod");ownRole.Open(identityRoot,game.StartTime.ToUniversalTime());}}catch(Exception){}
+  ApplyFaction();
+ }
+ void ApplyFaction(){
+  ownRoleLabel.Text=ownRole.Caption;
+  if(hud.Faction==ownRole.Faction)return;
+  hud.Faction=ownRole.Faction;hud.page=0;hud.alt=false;if(!normalArea.IsEmpty)hud.Fit(normalArea);hud.Invalidate();
+  if(hud.Faction!=PlayerFaction.Foundation){HideDocks();if(rageOverlay.Visible)rageOverlay.Hide();}
+  if(hud.Faction==PlayerFaction.Neutral&&radio.Visible)radio.Hide();
+ }
+ async void ProbeOwnRole(IntPtr game,uint id){
+  nextIdentity=DateTime.UtcNow.AddSeconds(ownRole.NeedsStatus?12:30);
+  if(identityRoot==null||!Known(game,id)||GetForegroundWindow()!=game)return;
+  identityBusy=true;string file=Path.Combine(identityRoot,"cfg","area74_send.cfg"),log=Path.Combine(identityRoot,"console.log"),original=null,payload=null;
+  try{
+   original=File.ReadAllText(file);if(!Regex.IsMatch(original,@"\Aecho AREA74_(?:IDLE|TEST_\d+|CHECK_[a-f0-9]+)\s*\z"))return;
+   bool status=ownRole.NeedsStatus;string token="AREA74_SELF_"+Guid.NewGuid().ToString("N");payload="echo "+token+"_BEGIN\r\nname\r\n"+(status?"status\r\n":"")+"echo "+token+"_END\r\n";
+   File.WriteAllText(file,payload,Encoding.ASCII);if(!await GameChat.Trigger(game)||!await WaitLog(log,token+"_END"))return;
+   if(closing||!Known(game,id))return;
+   string tail=PositionTail(log,256*1024);int end=tail.LastIndexOf(token+"_END",StringComparison.Ordinal),begin=end<0?-1:tail.LastIndexOf(token+"_BEGIN",end,StringComparison.Ordinal);
+   if(begin>=0){ownRole.ProbeResult(tail.Substring(begin,end-begin),status);if(!status&&ownRole.NeedsStatus)nextIdentity=DateTime.UtcNow.AddSeconds(1);ApplyFaction();}
+  }catch(IOException){}catch(UnauthorizedAccessException){}
+  finally{if(original!=null&&payload!=null)try{if(File.Exists(file)&&File.ReadAllText(file)==payload)File.WriteAllText(file,original,Encoding.ASCII);}catch(IOException){}catch(UnauthorizedAccessException){}identityBusy=false;}
+ }
+}

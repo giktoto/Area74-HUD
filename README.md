@@ -36,6 +36,7 @@
 
 Подписанный релиз создаётся командой `./build.ps1 -SigningThumbprint <отпечаток>`. Файлы `dist/Area74.msix`, `dist/Area74-Setup.exe`, `dist/update.json` прикрепляются к GitHub Release с тегом `v` + полная версия пакета. Параметр `-RequiresSetup` отмечает релиз с изменениями конфигурации игры.
 
-Код проекта распространяется по MIT. Шрифты IBM Plex и Font Awesome поставляются с их оригинальными лицензиями в `assets/`. Символика Area 74 и SCP принадлежит соответствующим правообладателям; MIT относится к авторскому коду проекта.
+Код проекта распространяется по MIT. Шрифты IBM Plex и Font Awesome поставляются с их оригинальными лицензиями в `assets/`. Символика Area 74 и SCP принадлежит соответствующим правообладателям; MIT относится к авторскому коду проекта. [Логотип Повстанцев Хаоса](https://commons.wikimedia.org/wiki/File:Chaos_Insurgency_Logo.svg) — Fine und dandy, CC BY-SA 4.0; подробности в `assets/Chaos-logo-license.txt`.
+
 
 

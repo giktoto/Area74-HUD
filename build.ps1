@@ -1,4 +1,4 @@
-﻿param([string]$SdkBin,[string]$SigningThumbprint,[switch]$RequiresSetup)
+param([string]$SdkBin,[string]$SigningThumbprint,[switch]$RequiresSetup)
 $ErrorActionPreference='Stop'
 Set-Location $PSScriptRoot
 if(!$SdkBin){
@@ -16,8 +16,8 @@ $version=[string]$manifest.Package.Identity.Version
 foreach($file in 'src\Area74Updates.cs','src\Area74SetupCore.cs','src\Area74SetupVersion.cs'){if(!(Get-Content $file -Raw).Contains($version)){throw "Version mismatch in $file"}}
 New-Item -ItemType Directory -Force dist,dist\package,dist\package\Assets | Out-Null
 Copy-Item packaging\AppxManifest.xml dist\package\AppxManifest.xml -Force
-foreach($asset in 'Icon.png','Store.png','Tile.png','icons.ttf','plex.ttf','plexbold.ttf','FA-license.txt','IBM-license.txt'){Copy-Item "assets\$asset" dist\package\Assets/ -Force}
-& $csc /nologo /utf8output /platform:x64 /target:winexe /optimize+ /out:dist\package\Area74.exe /resource:assets\badge.png,badge.png @refs src\Hud.cs src\Area74Steam.cs src\Area74Updates.cs
+foreach($asset in 'Icon.png','Store.png','Tile.png','icons.ttf','plex.ttf','plexbold.ttf','FA-license.txt','IBM-license.txt','Chaos-logo-license.txt'){Copy-Item "assets\$asset" dist\package\Assets/ -Force}
+& $csc /nologo /utf8output /platform:x64 /target:winexe /optimize+ /out:dist\package\Area74.exe /resource:assets\badge.png,badge.png /resource:assets\chaos-logo.png,chaos.png @refs src\Hud.cs src\Area74Steam.cs src\Area74Updates.cs
 if($LASTEXITCODE -ne 0){throw 'HUD compilation failed.'}
 $sign=Join-Path $SdkBin 'signtool.exe'
 function Sign-File([string]$File){if($SigningThumbprint){& $sign sign /fd SHA256 /sha1 $SigningThumbprint /s My $File; if($LASTEXITCODE -ne 0){throw "Signing failed: $File"}}}
@@ -34,3 +34,4 @@ if($SigningThumbprint){
     $json=@{version=$version;sha256=(Get-FileHash dist\Area74.msix -Algorithm SHA256).Hash.ToLowerInvariant();setup_sha256=(Get-FileHash dist\Area74-Setup.exe -Algorithm SHA256).Hash.ToLowerInvariant();requires_setup=[bool]$RequiresSetup}|ConvertTo-Json -Compress
     [IO.File]::WriteAllText((Join-Path $PSScriptRoot 'dist\update.json'),$json,(New-Object Text.UTF8Encoding($false)))
 }else{Write-Host 'Unsigned development artifacts built. Do not publish them as updates.'}
+
