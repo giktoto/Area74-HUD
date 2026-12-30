@@ -28,7 +28,7 @@ public static class Area74Updates {
  public const string Repository="https://github.com/giktoto/Area74-HUD";
  public const string PublisherThumbprint="2F8FA82468D6B6C93F0540AB0881A96D819049F6";
  public const string Family="Area74.LocalHUD_eyf6348t1pfzr";
- public const string Version="2.51.0.0";
+ public const string Version="2.52.0.0";
  public static string StateDirectory{get{return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Area74Setup");}}
  static string SkipValue{get{return "UpdateSkipUntilUtc";}}
  public static bool SkipCheck(){try{var value=Registry.GetValue(@"HKEY_CURRENT_USER\Software\Area74HUD",SkipValue,"") as string;long ticks;return Int64.TryParse(value,out ticks)&&DateTime.UtcNow.Ticks<ticks;}catch{return false;}}
@@ -100,4 +100,5 @@ public static class Area74Updates {
   }catch(Exception){return false;}
  }
 }
+
 

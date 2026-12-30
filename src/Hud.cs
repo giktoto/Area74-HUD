@@ -3830,9 +3830,21 @@ sealed class ChatTracking {
   return best;
  }
  static bool SameColor(Color x,Color y){int r=x.R-y.R,g=x.G-y.G,b=x.B-y.B;return r*r+g*g+b*b<35*35;}
+ // The body of a player message is a single color; the sender and channel may use a different color.
+ static bool BodyStarted(string text){
+  string unit,body;if(AeProtocol.TryMessage(text,out unit,out body))return body.Length>0;
+  return Regex.IsMatch(text,@":\s+\S")||TaggedSpeech(text)&&Regex.IsMatch(text,@":\s*\S");
+ }
+ static bool BodyContinuation(PhysicalChatRow prior,PhysicalChatRow next){
+  return !prior.LastColor.IsEmpty&&!next.FirstColor.IsEmpty&&next.Colors.Where(c=>!c.IsEmpty).All(c=>c.ToArgb()==prior.LastColor.ToArgb());
+ }
  static bool Wrap(Group prior,Track next){
   var p=prior.Last.Best;var n=next.Best;string text=prior.Text,s=n.Text.Trim();
   if(prior.Last.Emitted!=next.Emitted||n.Y-p.Y!=(p.Pitch==10?15:21)||Header.IsMatch(s))return false;
+  bool player=Pager(text)||TaggedSpeech(text)||Speech.IsMatch(text)&&!LocalAction.Admin(text)&&!LocalAction.Starts(text);
+  bool body=player&&BodyStarted(text);
+  // Even an apparent word wrap or an AE continuation cannot override a body color boundary.
+  if(body&&!BodyContinuation(p,n))return false;
   if(AeProtocol.CanJoin(text,s)||LocalAction.AdminCanJoin(text,s)||LocalAction.AdminMetadata(s)&&LocalAction.Admin(text))return true;
   if(JoinLeave(text))return !text.EndsWith("|►")&&Regex.IsMatch(s,@"(?i)(?:Присоединился|Вышел|сервер[ау]|\|►)");
   if(AdminTail(text))return true;
@@ -3840,8 +3852,8 @@ sealed class ChatTracking {
   int word=s.TakeWhile(c=>!char.IsWhiteSpace(c)).Count();
   bool wrapped=p.Last+p.Pitch*(word+1)>p.Right-p.Pitch;
   if(Security(text))return SameColor(p.LastColor,n.FirstColor)&&(!Complete(text)||wrapped||Regex.IsMatch(s,@"(?i)^(?:прочности|прочность|\[?[-−]?\d+/|кислотные насосы|SCP-\d+)"));
-  if(Pager(text)&&!Regex.IsMatch(text,@":\s*\S"))return true;
-  if(TaggedSpeech(text)||Pager(text))return !Speech.IsMatch(s)&&(wrapped||p.Text.Length>=14&&SameColor(p.LastColor,n.FirstColor));
+  if(player&&!body)return SameColor(p.LastColor,n.FirstColor);
+  if(player)return !Speech.IsMatch(s)&&(wrapped||p.Text.Length>=14);
   if(LocalAction.Complete(text))return false;
   if(Speech.IsMatch(s))return false;
   return wrapped&&SameColor(p.LastColor,n.FirstColor);
@@ -3900,6 +3912,7 @@ sealed class ChatTracking {
   return result;
  }
 }
+
 
 
 
