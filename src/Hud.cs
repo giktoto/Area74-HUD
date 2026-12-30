@@ -201,7 +201,6 @@ sealed class GridFrame {
  public bool Trackable,ClearBackdrop;public readonly List<PhysicalChatRow> Physical=new List<PhysicalChatRow>();
  public string Text;
  public readonly HashSet<string> Damaged=new HashSet<string>(StringComparer.Ordinal);
- public readonly List<KeyValuePair<string,Color>> Names=new List<KeyValuePair<string,Color>>();
 }
 class GridReader {
  const string Table="\u0021\u0022\u0023\u0024\u0025\u0026\u0027\u0028\u0029\u002a\u002b\u002c\u002d\u002e\u002f\u0030\u0031\u0032\u0033\u0034\u0035\u0036\u0037\u0038\u0039\u003a\u003b\u003c\u003d\u003e\u003f\u0040\u0041\u0042\u0043\u0044\u0045\u0046\u0047\u0048\u0049\u004a\u004b\u004c\u004d\u004e\u004f\u0050\u0051\u0052\u0053\u0054\u0055\u0056\u0057\u0058\u0059\u005a\u005b\u005c\u005d\u005e\u005f\u0060\u0061\u0062\u0063\u0064\u0065\u0066\u0067\u0068\u0069\u006a\u006b\u006c\u006d\u006e\u006f\u0070\u0071\u0072\u0073\u0074\u0075\u0076\u0077\u0078\u0079\u007a\u007b\u007c\u007d\u007e\u00a1\u00a2\u00a3\u00a4\u00a5\u00a6\u00a7\u00a8\u00a9\u00aa\u00ab\u00ac\u00ad\u00ae\u00af\u00b0\u00b1\u00b2\u00b3\u00b4\u00b5\u00b6\u00b7\u00b8\u00b9\u00ba\u00bb\u00bc\u00bd\u00be\u00bf\u00c0\u00c1\u00c2\u00c3\u00c4\u00c5\u00c6\u00c7\u00c8\u00c9\u00ca\u00cb\u00cc\u00cd\u00ce\u00cf\u00d0\u00d1\u00d2\u00d3\u00d4\u00d5\u00d6\u00d7\u00d8\u00d9\u00da\u00db\u00dc\u00dd\u00de\u00df\u00e0\u00e1\u00e2\u00e3\u00e4\u00e5\u00e6\u00e7\u00e8\u00e9\u00ea\u00eb\u00ec\u00ed\u00ee\u00ef\u00f0\u00f1\u00f2\u00f3\u00f4\u00f5\u00f6\u00f7\u00f8\u00f9\u00fa\u00fb\u00fc\u00fd\u00fe\u00ff\u0400\u0401\u0402\u0403\u0404\u0405\u0406\u0407\u0408\u0409\u040a\u040b\u040c\u040d\u040e\u040f\u0410\u0411\u0412\u0413\u0414\u0415\u0416\u0417\u0418\u0419\u041a\u041b\u041c\u041d\u041e\u041f\u0420\u0421\u0422\u0423\u0424\u0425\u0426\u0427\u0428\u0429\u042a\u042b\u042c\u042d\u042e\u042f\u0430\u0431\u0432\u0433\u0434\u0435\u0436\u0437\u0438\u0439\u043a\u043b\u043c\u043d\u043e\u043f\u0440\u0441\u0442\u0443\u0444\u0445\u0446\u0447\u0448\u0449\u044a\u044b\u044c\u044d\u044e\u044f\u0450\u0451\u0452\u0453\u0454\u0455\u0456\u0457\u0458\u0459\u045a\u045b\u045c\u045d\u045e\u045f\u0460\u0461\u0462\u0463\u0464\u0465\u0466\u0467\u0468\u0469\u046a\u046b\u046c\u046d\u046e\u046f\u0470\u0471\u0472\u0473\u0474\u0475\u0476\u0477\u0478\u0479\u047a\u047b\u047c\u047d\u047e\u047f\u0480\u0481\u0482\u0483\u0484\u0485\u0486\u0487\u0488\u0489\u048a\u048b\u048c\u048d\u048e\u048f\u0490\u0491\u0492\u0493\u0494\u0495\u0496\u0497\u0498\u0499\u049a\u049b\u049c\u049d\u049e\u049f\u04a0\u04a1\u04a2\u04a3\u04a4\u04a5\u04a6\u04a7\u04a8\u04a9\u04aa\u04ab\u04ac\u04ad\u04ae\u04af\u04b0\u04b1\u04b2\u04b3\u04b4\u04b5\u04b6\u04b7\u04b8\u04b9\u04ba\u04bb\u04bc\u04bd\u04be\u04bf\u04c0\u04c1\u04c2\u04c3\u04c4\u04c5\u04c6\u04c7\u04c8\u04c9\u04ca\u04cb\u04cc\u04cd\u04ce\u04cf\u04d0\u04d1\u04d2\u04d3\u04d4\u04d5\u04d6\u04d7\u04d8\u04d9\u04da\u04db\u04dc\u04dd\u04de\u04df\u04e0\u04e1\u04e2\u04e3\u04e4\u04e5\u04e6\u04e7\u04e8\u04e9\u04ea\u04eb\u04ec\u04ed\u04ee\u04ef\u04f0\u04f1\u04f2\u04f3\u04f4\u04f5\u04f6\u04f7\u04f8\u04f9\u04fa\u04fb\u04fc\u04fd\u04fe\u04ff\u0500\u0501\u0502\u0503\u0504\u0505\u0506\u0507\u0508\u0509\u050a\u050b\u050c\u050d\u050e\u050f\u0510\u0511\u0512\u0513\u0514\u0515\u0516\u0517\u0518\u0519\u051a\u051b\u051c\u051d\u051e\u051f\u0520\u0521\u0522\u0523\u0524\u0525\u0526\u0527\u0528\u0529\u052a\u052b\u052c\u052d\u052e\u052f\u2010\u2011\u2012\u2013\u2014\u2015\u2016\u2017\u2018\u2019\u201a\u201b\u201c\u201d\u201e\u201f\u2020\u2021\u2022\u2023\u2024\u2025\u2026\u2027\u2030\u2031\u2032\u2033\u2034\u2035\u2036\u2037\u2038\u2039\u203a\u203b\u203c\u203d\u203e\u203f\u2040\u2041\u2042\u2043\u2044\u2045\u2046\u2047\u2048\u2049\u204a\u204b\u204c\u204d\u204e\u204f\u2050\u2051\u2052\u2053\u2054\u2055\u2056\u2057\u2058\u2059\u205a\u205b\u205c\u205d\u205e\u205f\u20ac\u20b4\u20bd\u2116\u2122\u2190\u2191\u2192\u2193\u2194\u2195\u2196\u2197\u2198\u2199\u219a\u219b\u219c\u219d\u219e\u219f\u21a0\u21a1\u21a2\u21a3\u21a4\u21a5\u21a6\u21a7\u21a8\u21a9\u21aa\u21ab\u21ac\u21ad\u21ae\u21af\u21b0\u21b1\u21b2\u21b3\u21b4\u21b5\u21b6\u21b7\u21b8\u21b9\u21ba\u21bb\u21bc\u21bd\u21be\u21bf\u21c0\u21c1\u21c2\u21c3\u21c4\u21c5\u21c6\u21c7\u21c8\u21c9\u21ca\u21cb\u21cc\u21cd\u21ce\u21cf\u21d0\u21d1\u21d2\u21d3\u21d4\u21d5\u21d6\u21d7\u21d8\u21d9\u21da\u21db\u21dc\u21dd\u21de\u21df\u21e0\u21e1\u21e2\u21e3\u21e4\u21e5\u21e6\u21e7\u21e8\u21e9\u21ea\u21eb\u21ec\u21ed\u21ee\u21ef\u21f0\u21f1\u21f2\u21f3\u21f4\u21f5\u21f6\u21f7\u21f8\u21f9\u21fa\u21fb\u21fc\u21fd\u21fe\u21ff\u221e\u2500\u2501\u2502\u2503\u2504\u2505\u2506\u2507\u2508\u2509\u250a\u250b\u250c\u250d\u250e\u250f\u2510\u2511\u2512\u2513\u2514\u2515\u2516\u2517\u2518\u2519\u251a\u251b\u251c\u251d\u251e\u251f\u2520\u2521\u2522\u2523\u2524\u2525\u2526\u2527\u2528\u2529\u252a\u252b\u252c\u252d\u252e\u252f\u2530\u2531\u2532\u2533\u2534\u2535\u2536\u2537\u2538\u2539\u253a\u253b\u253c\u253d\u253e\u253f\u2540\u2541\u2542\u2543\u2544\u2545\u2546\u2547\u2548\u2549\u254a\u254b\u254c\u254d\u254e\u254f\u2550\u2551\u2552\u2553\u2554\u2555\u2556\u2557\u2558\u2559\u255a\u255b\u255c\u255d\u255e\u255f\u2560\u2561\u2562\u2563\u2564\u2565\u2566\u2567\u2568\u2569\u256a\u256b\u256c\u256d\u256e\u256f\u2570\u2571\u2572\u2573\u2574\u2575\u2576\u2577\u2578\u2579\u257a\u257b\u257c\u257d\u257e\u257f\u2580\u2581\u2582\u2583\u2584\u2585\u2586\u2587\u2588\u2589\u258a\u258b\u258c\u258d\u258e\u258f\u2590\u2591\u2592\u2593\u2594\u2595\u2596\u2597\u2598\u2599\u259a\u259b\u259c\u259d\u259e\u259f\u25a0\u25a1\u25a2\u25a3\u25a4\u25a5\u25a6\u25a7\u25a8\u25a9\u25aa\u25ab\u25ac\u25ad\u25ae\u25af\u25b0\u25b1\u25b2\u25b3\u25b4\u25b5\u25b6\u25b7\u25b8\u25b9\u25ba\u25bb\u25bc\u25bd\u25be\u25bf\u25c0\u25c1\u25c2\u25c3\u25c4\u25c5\u25c6\u25c7\u25c8\u25c9\u25ca\u25cb\u25cc\u25cd\u25ce\u25cf\u25d0\u25d1\u25d2\u25d3\u25d4\u25d5\u25d6\u25d7\u25d8\u25d9\u25da\u25db\u25dc\u25dd\u25de\u25df\u25e0\u25e1\u25e2\u25e3\u25e4\u25e5\u25e6\u25e7\u25e8\u25e9\u25ea\u25eb\u25ec\u25ed\u25ee\u25ef\u25f0\u25f1\u25f2\u25f3\u25f4\u25f5\u25f6\u25f7\u25f8\u25f9\u25fa\u25fb\u25fc\u25fd\u25fe\u25ff\u2605\u2606\u2665\u2713\u0020\u00a0\u0180\u0181\u0182\u0183\u0184\u0185\u0186\u0187\u0188\u0189\u018a\u018b\u018c\u018d\u018e\u018f\u0190\u0191\u0192\u0193\u0194\u0195\u0196\u0197\u0198\u0199\u019a\u019b\u019c\u019d\u019e\u019f\u01a0\u01a1\u01a2\u01a3\u01a4\u01a5\u01a6\u01a7\u01a8\u01a9\u01aa\u01ab\u01ac\u01ad\u01ae\u01af\u01b0\u01b1\u01b2\u01b3\u01b4\u01b5\u01b6\u01b7\u01b8\u01b9\u01ba\u01bb\u01bc\u01bd\u01be\u01bf\u01c0\u01c1\u01c2\u01c3\u01c4\u01c5\u01c6\u01c7\u01c8\u01c9\u01ca\u01cb\u01cc\u01cd\u01ce\u01cf\u01d0\u01d1\u01d2\u01d3\u01d4\u01d5\u01d6\u01d7\u01d8\u01d9\u01da\u01db\u01dc\u01dd\u01de\u01df\u01e0\u01e1\u01e2\u01e3\u01e4\u01e5\u01e6\u01e7\u01e8\u01e9\u01ea\u01eb\u01ec\u01ed\u01ee\u01ef\u01f0\u01f1\u01f2\u01f3\u01f4\u01f5\u01f6\u01f7\u01f8\u01f9\u01fa\u01fb\u01fc\u01fd\u01fe\u01ff\u0200\u0201\u0202\u0203\u0204\u0205\u0206\u0207\u0208\u0209\u020a\u020b\u020c\u020d\u020e\u020f\u0210\u0211\u0212\u0213\u0214\u0215\u0216\u0217\u0218\u0219\u021a\u021b\u021c\u021d\u021e\u021f\u0220\u0221\u0222\u0223\u0224\u0225\u0226\u0227\u0228\u0229\u022a\u022b\u022c\u022d\u022e\u022f\u0230\u0231\u0232\u0233\u0234\u0235\u0236\u0237\u0238\u0239\u023a\u023b\u023c\u023d\u023e\u023f\u0240\u0241\u0242\u0243\u0244\u0245\u0246\u0247\u0248\u0249\u024a\u024b\u024c\u024d\u024e\u024f\u0250\u0251\u0252\u0253\u0254\u0255\u0256\u0257\u0258\u0259\u025a\u025b\u025c\u025d\u025e\u025f\u0260\u0261\u0262\u0263\u0264\u0265\u0266\u0267\u0268\u0269\u026a\u026b\u026c\u026d\u026e\u026f\u0270\u0271\u0272\u0273\u0274\u0275\u0276\u0277\u0278\u0279\u027a\u027b\u027c\u027d\u027e\u027f\u0280\u0281\u0282\u0283\u0284\u0285\u0286\u0287\u0288\u0289\u028a\u028b\u028c\u028d\u028e\u028f\u0290\u0291\u0292\u0293\u0294\u0295\u0296\u0297\u0298\u0299\u029a\u029b\u029c\u029d\u029e\u029f\u02a0\u02a1\u02a2\u02a3\u02a4\u02a5\u02a6\u02a7\u02a8\u02a9\u02aa\u02ab\u02ac\u02ad\u02ae\u02af";
@@ -323,8 +322,7 @@ class GridReader {
     for(int x=last+step;x<=rightEdge;x+=step)if(!BlankCell(pixels,w,h,x,y,step,backdrop)){damaged=true;break;}
     frame.Physical.Add(new PhysicalChatRow{Y=y,First=first,Last=last,Pitch=step,Right=rightEdge,Text=s,Damaged=damaged,Colors=colors,FirstColor=colors.FirstOrDefault(c=>!c.IsEmpty),LastColor=colors.LastOrDefault(c=>!c.IsEmpty)});
    }
-   if(!gap)PlayerPalette.ReadName(s,colors,frame.Names);
-   int n=lines.Count;
+    int n=lines.Count;
    string next=s.TrimStart(),prior=n>0?lines[n-1]:"";
    bool security=prior.StartsWith("[Система безопасности]",StringComparison.OrdinalIgnoreCase);
    bool pager=prior.StartsWith("[ПЕЙДЖЕР",StringComparison.OrdinalIgnoreCase);
@@ -525,6 +523,7 @@ class Dispatch {
  public DateTime Seen;
  public string Role,Name,Body,Key;
  public Color NameColor;
+ public Color[] BodyColors;
  public DateTime At;
 }
 partial class Hud:Form {
@@ -623,7 +622,6 @@ partial class Hud:Form {
  void RoleEvent(string who,string role){
   string player=PlayerKey(who);
   if(player.Length==0)return;
-  journal.Palette.Job(who.Trim(),role);
   var m=Regex.Match(role,@"(?i)^\s*[SЅ5С][СC][PР]\s*[-–—]?\s*(\d{3,5})(?!\d)");
   string next=m.Success?"SCP-"+m.Groups[1].Value:"";
   string key=player+"|"+Clean(role);
@@ -676,7 +674,8 @@ partial class Hud:Form {
   if(body.Length==0)return;
   string key=Clean(body);if(key=="")key=body;
   int channel=list==messages?4:list==localFeed?(role=="действие"?2:1):list==mg?9:role=="РП"?3:role=="LOOC"?7:6;
-  Color nameColor=journal.Palette.Get(name,Color.Empty);
+  Color nameColor=journal.Source==null?Color.Empty:journal.Source.NameColor(name);
+  Color[] bodyColors=journal.Source==null?null:journal.Source.BodyColors(body);
   journal.Push(channel,role,name,body);
   if(!freshGrid)foreach(var old in list){
    if((Now-old.Seen).TotalSeconds>90||!SameSender(Clean(old.Name),Clean(name))||!Near(Clean(old.Role),Clean(role)))continue;
@@ -685,14 +684,14 @@ partial class Hud:Form {
     old.Seen=Now;
     if(!nameColor.IsEmpty)old.NameColor=nameColor;
     if(name.Length>old.Name.Length)old.Name=name;
-    if(key.Length>old.Key.Length){old.Key=key;old.Body=body;}
+    if(key.Length>old.Key.Length){old.Key=key;old.Body=body;old.BodyColors=bodyColors;}
     if(name.Length==old.Name.Length&&name.Length>0&&char.IsUpper(name[0])&&char.IsLower(old.Name[0]))old.Name=name;
     return;
    }
   }
   if(role=="РП"&&notify)rpUntil=Now.AddSeconds(6);
   if(role=="LOOC")glowUntil=Now.AddSeconds(6);
-  list.Insert(0,new Dispatch{Seen=Now,Role=role,Name=name,NameColor=nameColor,Body=body,Key=key,At=Now});
+  list.Insert(0,new Dispatch{Seen=Now,Role=role,Name=name,NameColor=nameColor,BodyColors=bodyColors,Body=body,Key=key,At=Now});
   if(list.Count>24)list.RemoveAt(24);
  }
  public void SecurityPager(string input){
@@ -773,11 +772,11 @@ partial class Hud:Form {
   if(localFeed.Any(x=>x.Name.Length>0&&line.StartsWith(x.Name+" ",StringComparison.OrdinalIgnoreCase)))
     Add(localFeed,"действие","",line);
  }
- void Field(Graphics g,string value,int x,int y,int width,int height,int size,Color c,bool bold,bool highlight=false){
+ void Field(Graphics g,string value,int x,int y,int width,int height,int size,Color c,bool bold,Color[] colors=null){
   using(var f=new Font("Segoe UI",size,bold?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel))
   using(var b=new SolidBrush(c))
   using(var fmt=new StringFormat{Trimming=StringTrimming.EllipsisCharacter,FormatFlags=height<30?StringFormatFlags.NoWrap:StringFormatFlags.LineLimit})
-   {var rect=new RectangleF(x,y,width,height);g.DrawString(value,f,b,rect,fmt);if(highlight)journal.Palette.Highlight(g,value,f,rect,fmt);}
+   {var rect=new RectangleF(x,y,width,height);g.DrawString(value,f,b,rect,fmt);MessageColors.PaintBody(g,value,f,rect,fmt,colors);}
  }
  void Lower(Graphics g,double t){
   var feed=alt?chat:messages;
@@ -798,9 +797,9 @@ partial class Hud:Form {
    Color lineColor=system?amber:aqua;
    Fill(g,A(lineColor,y==255&&fresh?(int)(175+75*Math.Sin(t*5)):145),38,y+3,3,height-8);
    Field(g,d.Role,49,y,alt?62:231,23,15,system?amber:d.Role=="РП"?Color.Gold:d.Role=="LOOC"?amber:aqua,true);
-   if(!system)Field(g,d.Name,alt?114:282,y,alt?344:183,23,15,d.NameColor.IsEmpty?journal.Palette.Get(d.Name,name):d.NameColor,true);
+   if(!system)Field(g,d.Name,alt?114:282,y,alt?344:183,23,15,d.NameColor.IsEmpty?name:d.NameColor,true);
    TextAt(g,d.At.ToLocalTime().ToString("HH:mm:ss"),537,y+11,14,gray,false,2,true);
-   Field(g,d.Body,49,y+19,490,lines*22+2,16,ice,false,true);
+   Field(g,d.Body,49,y+19,490,lines*22+2,16,ice,false,d.BodyColors);
    y+=height;
   }
  }
@@ -1014,7 +1013,7 @@ partial class Hud:Form {
     using(var f=new Font("Segoe UI",16,GraphicsUnit.Pixel))if(g.MeasureString(d.Body,f).Width>336)height=46;
     if(top+height>191)break;
     TextAt(g,d.At.ToLocalTime().ToString("HH:mm"),157,top+11,14,amber,false,0,true);
-    Field(g,d.Body,206,top,343,height,16,ice,false,true);top+=height;
+    Field(g,d.Body,206,top,343,height,16,ice,false,d.BodyColors);top+=height;
    }
    return;
   }
@@ -1070,6 +1069,7 @@ partial class Hud:Form {
 class Transmission{
  public string Who,Text;
  public Color NameColor;
+ public Color[] BodyColors;
  public DateTime At;
  public double Seconds{get{return Math.Max(4,Math.Min(8,2.7+Text.Length/15.0));}}
 }
@@ -1104,11 +1104,11 @@ partial class Hud{
    string prior=Clean(old.Text);
    if(body.Length==0||prior.Length==0)continue;
    if(Near(prior,body)||((Now-old.At).TotalSeconds<1.6&&Math.Min(body.Length,prior.Length)>=6&&(body.StartsWith(prior)||prior.StartsWith(body)))){
-    if(text.Length>old.Text.Length)old.Text=text;
+    if(text.Length>old.Text.Length){old.Text=text;old.BodyColors=journal.Source==null?null:journal.Source.BodyColors(text);}
     return true;
    }
   }
-  air.Insert(0,new Transmission{Who=who,NameColor=journal.Palette.Get(who,Color.Empty),Text=text,At=Now});
+  air.Insert(0,new Transmission{Who=who,NameColor=journal.Source==null?Color.Empty:journal.Source.NameColor(who),BodyColors=journal.Source==null?null:journal.Source.BodyColors(text),Text=text,At=Now});
   if(air.Count>3)air.RemoveAt(3);
   return true;
  }
@@ -1176,7 +1176,7 @@ class AirOverlay:Form{
    }
    using(var b=new SolidBrush(Color.FromArgb(alpha,gold))){
     g.DrawString("РАЦИЯ",tag,b,44,9);
-    using(var nf=new StringFormat{Trimming=StringTrimming.EllipsisCharacter,FormatFlags=StringFormatFlags.NoWrap})using(var sender=new SolidBrush(Color.FromArgb(alpha,d.NameColor.IsEmpty?h.journal.Palette.Get(d.Who,gold):d.NameColor)))g.DrawString(d.Who,name,sender,new RectangleF(108,7,width-123,23),nf);
+    using(var nf=new StringFormat{Trimming=StringTrimming.EllipsisCharacter,FormatFlags=StringFormatFlags.NoWrap})using(var sender=new SolidBrush(Color.FromArgb(alpha,d.NameColor.IsEmpty?gold:d.NameColor)))g.DrawString(d.Who,name,sender,new RectangleF(108,7,width-123,23),nf);
    }
    Ink(g,Color.FromArgb(alpha/3,gold),97,11,1,14);
    var rect=new RectangleF(43,32,width-57,height-33);
@@ -1189,7 +1189,7 @@ class AirOverlay:Form{
     }
     rect.X+=vhs*rnd.Next(-4,5);
     using(var b=new SolidBrush(Color.FromArgb(alpha,247,250,251)))g.DrawString(d.Text,body,b,rect,fmt);
-    h.journal.Palette.Highlight(g,d.Text,body,rect,fmt,alpha/255f);
+    MessageColors.PaintBody(g,d.Text,body,rect,fmt,d.BodyColors,0,alpha/255f);
    }
    if(vhs>0){
     float stripe=(float)(age/.335)*height;
@@ -1288,11 +1288,11 @@ class LocalOverlay:Form{
       g.Restore(bounds);
      }
      var paintRect=new RectangleF(2,y,Width*3,lineHeight*2);
-     hud.journal.Palette.Highlight(g,text,f,paintRect,fmt,strength);
+     MessageColors.PaintBody(g,text,f,paintRect,fmt,d.BodyColors,lineOffset-prefix.Length,strength);
      if(d.Name.Length>0){
       int begin=Math.Max(0,nameStart-lineOffset),end=Math.Min(text.Length,nameStart+d.Name.Length-lineOffset);
-      Color nameColor=d.NameColor.IsEmpty?hud.journal.Palette.Get(d.Name,Color.FromArgb(110,166,255)):d.NameColor;
-      if(end>begin)PlayerPalette.PaintRange(g,text,f,paintRect,fmt,begin,end-begin,nameColor,strength);
+      Color nameColor=d.NameColor.IsEmpty?Color.FromArgb(110,166,255):d.NameColor;
+      if(end>begin)MessageColors.PaintRange(g,text,f,paintRect,fmt,begin,end-begin,nameColor,strength);
      }
     }
    }
@@ -2186,32 +2186,18 @@ partial class Controller:ApplicationContext{
 
 
 
-sealed class PlayerPalette {
- readonly Dictionary<string,Color> direct=new Dictionary<string,Color>(StringComparer.OrdinalIgnoreCase);
- readonly Dictionary<string,string> jobs=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
- readonly Dictionary<string,Color> jobColors=new Dictionary<string,Color>(StringComparer.OrdinalIgnoreCase);
- Regex names;
- public void Clear(){direct.Clear();jobs.Clear();jobColors.Clear();names=null;}
- public void Job(string name,string job){
-  string old;if(jobs.TryGetValue(name,out old)&&old!=job){direct.Remove(name);names=null;}
-  if(job.Length==0){jobs.Remove(name);direct.Remove(name);names=null;return;}
-  jobs[name]=job;names=null;
-  Color c;if(direct.TryGetValue(name,out c))jobColors[job]=c;
- }
- public void Observe(string name,Color c){
-  name=name.Trim();if(name.Length<1||name.Length>70||c.IsEmpty)return;
-  if(!direct.ContainsKey(name))names=null;
-  direct[name]=c;string job;if(jobs.TryGetValue(name,out job)){if(!jobColors.ContainsKey(job))names=null;jobColors[job]=c;}
- }
- public Color Get(string name,Color fallback){Color c;string job;return direct.TryGetValue(name,out c)||jobs.TryGetValue(name,out job)&&jobColors.TryGetValue(job,out c)?c:fallback;}
- static void ReadSpan(Group span,List<Color> glyphs,List<KeyValuePair<string,Color>> output,string name=null){
+sealed class SourceName {
+ public string Key;public Color Value;public int Start,Length;
+}
+static class MessageColors {
+ static void ReadSpan(Group span,List<Color> glyphs,List<SourceName> output,string name=null){
   if(!span.Success)return;
   var colors=glyphs.Skip(span.Index).Take(span.Length).Where(c=>!c.IsEmpty).ToList();
   if(colors.Count==0)return;
   var dominant=colors.GroupBy(c=>c.ToArgb()).OrderByDescending(c=>c.Count()).First();
-  if(dominant.Count()*2>=colors.Count)output.Add(new KeyValuePair<string,Color>(name??span.Value.Trim(),Color.FromArgb(dominant.Key)));
+  if(dominant.Count()*2>=colors.Count)output.Add(new SourceName{Key=name??span.Value.Trim(),Value=Color.FromArgb(dominant.Key),Start=span.Index,Length=span.Length});
  }
- public static void ReadName(string line,List<Color> glyphs,List<KeyValuePair<string,Color>> output){
+ public static void ReadName(string line,List<Color> glyphs,List<SourceName> output){
   if(Regex.IsMatch(line,@"(?i)^\s*(?:\[Система безопасности\]|\[DarkRP\]|\[#|\[!|\[IGS|◄|\*|ЛС от |Колесо Фортуны|Unknown command|Sound_|Failed)"))return;
   if(LocalAction.Admin(line)){
    var action=Regex.Match(line,@"(?i)^(?<name>.+?)\s+(?:вернул[аи]?\s+на\s+изначальное\s+место|телепортировал[аи]?|воскресил[аи]?|заспавнил[аи]?|заморозил[аи]?|разморозил[аи]?|забанил[аи]?|разбанил[аи]?|кикнул[аи]?|переместил[аи]?)\s+(?<target>[^.!?]+)[.!?]?$|^(?<name>.+?)\s+(?:добавил|установил)[аи]?\s+для\s+(?<target>.+?)\s+роль\b");
@@ -2232,18 +2218,12 @@ sealed class PlayerPalette {
   if(!m.Success&&LocalAction.Is(line))m=Regex.Match(line,@"(?i)^(?<name>.+?)\s+(?:выполнил|отдал|сделал|взял|поднял|посмотрел|достал|положил|открыл|закрыл|передал|улыбнул|кивнул|надел|снял|осмотрел|показал|нажал|протянул|подош[её]л|сел|встал|вздохнул|попробовал|использовал|забрал|выдал|удалил|подлечил|вылечил)\p{L}*\b");
   ReadSpan(m.Groups["name"],glyphs,output);
  }
- public void Highlight(Graphics g,string value,Font font,RectangleF rect,StringFormat format,float opacity=1){
-  if(names==null){
-   var known=new HashSet<string>(direct.Keys,StringComparer.OrdinalIgnoreCase);
-   foreach(var pair in jobs)if(jobColors.ContainsKey(pair.Value))known.Add(pair.Key);
-   if(known.Count==0)return;
-   var ordered=known.OrderByDescending(n=>n.Length).Select(n=>Regex.Escape(n)).ToList();
-   names=new Regex(@"(?<![\p{L}\p{N}_])(?:"+string.Join("|",ordered)+@")(?!(?:[\p{L}\p{N}_]))",RegexOptions.IgnoreCase);
-  }
-  foreach(Match m in names.Matches(value)){
-   Color c=Get(m.Value,Color.Empty);if(c.IsEmpty)continue;
-   PaintRange(g,value,font,rect,format,m.Index,m.Length,c,opacity);
-
+ // The optional colors array belongs to this exact message body, never to a player identity.
+ public static void PaintBody(Graphics g,string value,Font font,RectangleF rect,StringFormat format,Color[] colors,int offset=0,float opacity=1){
+  if(colors==null)return;
+  int i=Math.Max(0,-offset),limit=Math.Min(value.Length,colors.Length-offset);
+  while(i<limit){Color color=colors[i+offset];int end=i+1;while(end<limit&&colors[end+offset]==color)end++;
+   if(!color.IsEmpty)PaintRange(g,value,font,rect,format,i,end-i,color,opacity);i=end;
   }
  }
  public static void PaintRange(Graphics g,string value,Font font,RectangleF rect,StringFormat format,int start,int length,Color color,float opacity){
@@ -2260,21 +2240,21 @@ sealed class PlayerPalette {
 class Archive {
  public static readonly string[] Names={"Все сообщения","Локальный","Отыгровки","Глобальный РП","Пейджер","Рация","OOC","LOOC","Безопасность","МГ","Прочее","Администрация"};
  public class Item {
-  public int Id,Channel; public string Role,Who,Body,Index;public DateTime Time;public Color NameColor;
+  public int Id,Channel; public string Role,Who,Body,Index;public DateTime Time;public Color NameColor;public Color[] BodyColors;
  }
- public readonly PlayerPalette Palette=new PlayerPalette();
+ public TrackedChatMessage Source;
  public readonly List<Item> Rows=new List<Item>();
  public readonly int[] Unread=new int[Names.Length];
  public readonly int[] Position=new int[Names.Length];
  public int Version,Selected;
- public void Clear(){Palette.Clear();Rows.Clear();Array.Clear(Unread,0,11);Array.Clear(Position,0,11);Version++;}
+ public void Clear(){Source=null;Rows.Clear();Array.Clear(Unread,0,11);Array.Clear(Position,0,11);Version++;}
  public void Push(int c,string role,string who,string body){
   if(Rows.Count>=10000){
    int c0=Rows[0].Channel;
    if(Unread[c0]>0&&Unread[c0]>=Rows.Count(x=>x.Channel==c0)){Unread[c0]--;Unread[0]=Math.Max(0,Unread[0]-1);}
    Rows.RemoveAt(0);
   }
-  Rows.Add(new Item{Id=++Version,Channel=c,Role=role,Who=who,NameColor=Palette.Get(who,Color.Empty),Body=body,Time=DateTime.Now,Index=Names[c]+" "+role+" "+who+" "+body});
+  Rows.Add(new Item{Id=++Version,Channel=c,Role=role,Who=who,NameColor=Source==null?Color.Empty:Source.NameColor(who),BodyColors=Source==null?null:Source.BodyColors(body),Body=body,Time=DateTime.Now,Index=Names[c]+" "+role+" "+who+" "+body});
   Unread[c]++;Unread[0]++;
  }
  public void Seen(int c){
@@ -2326,7 +2306,7 @@ partial class Hud{
  public void IncomingFrame(GridFrame frame){
   if(!frame.Trackable){chatTracking.Obscured(Now);return;}
   freshGrid=true;
-  try{foreach(var message in chatTracking.Update(frame,Now)){foreach(var pair in message.Names)journal.Palette.Observe(pair.Key,pair.Value);AcceptGridLine(message.Text);}}finally{freshGrid=false;}
+  try{foreach(var message in chatTracking.Update(frame,Now)){journal.Source=message;AcceptGridLine(message.Text);}}finally{journal.Source=null;freshGrid=false;}
  }
  public List<string> sample,sampleUnverified; public void Incoming(string grid,HashSet<string> damaged=null){freshGrid=true;try{HandleGrid(grid,damaged);}finally{freshGrid=false;}}
  void HandleGrid(string grid,HashSet<string> uncertain){
@@ -2684,11 +2664,11 @@ class HistoryWindow:Form {
    int cw=(int)Math.Ceiling(g.MeasureString(channel,bold,1000,StringFormat.GenericTypographic).Width)+4;
    Txt(g,channel,bold,color,x,y+1,cw,21);
    string meta=(item.Role.Length>0&&item.Role!=Archive.Names[item.Channel]&&item.Role!="речь"&&item.Role!="РП"?item.Role+"  ·  ":"")+item.Who;
-   Txt(g,meta,bold,item.NameColor.IsEmpty?db.Palette.Get(item.Who,ink):item.NameColor,x+cw+9,y+1,WrapWidth-cw-99,21);
+   Txt(g,meta,bold,item.NameColor.IsEmpty?ink:item.NameColor,x+cw+9,y+1,WrapWidth-cw-99,21);
 
    var bodyRect=new RectangleF(x,y+22,WrapWidth-90,h-30);
    using(var pen=new SolidBrush(ink))g.DrawString(item.Body,regular,pen,bodyRect,StringFormat.GenericTypographic);
-   db.Palette.Highlight(g,item.Body,regular,bodyRect,StringFormat.GenericTypographic);
+   MessageColors.PaintBody(g,item.Body,regular,bodyRect,StringFormat.GenericTypographic,item.BodyColors);
    Fill(g,Color.FromArgb(22,49,78),x,y+h-7,WrapWidth-90,1);
   }
   g.Restore(state);
@@ -3818,7 +3798,19 @@ sealed class GameAudioFocus:IDisposable{
 
 sealed class TrackedChatMessage {
  public string Text;
- public readonly List<KeyValuePair<string,Color>> Names=new List<KeyValuePair<string,Color>>();
+ public readonly List<SourceName> Names=new List<SourceName>();
+ public List<Color> Colors;
+ public Color NameColor(string name){var match=Names.FirstOrDefault(n=>String.Equals(n.Key,name,StringComparison.Ordinal));return match==null?Color.Empty:match.Value;}
+ public Color[] BodyColors(string body){
+  if(String.IsNullOrEmpty(body)||Colors==null||Colors.Count!=Text.Length)return null;
+  int start=Text.LastIndexOf(body,StringComparison.Ordinal);if(start<0)return null;
+  var colors=Enumerable.ToArray(Colors.Skip(start).Take(body.Length));
+  var dominant=colors.Where(c=>!c.IsEmpty).GroupBy(c=>c.ToArgb()).OrderByDescending(c=>c.Count()).FirstOrDefault();
+  if(dominant==null)return null;
+  // Render source-colored spans in the body while preserving the UI's usual body text color.
+  for(int i=0;i<colors.Length;i++)if(!colors[i].IsEmpty&&colors[i].ToArgb()==dominant.Key&&!Names.Any(n=>start+i>=n.Start&&start+i<n.Start+n.Length))colors[i]=Color.Empty;
+  return colors.Any(c=>!c.IsEmpty)?colors:null;
+ }
 }
 sealed class ChatTracking {
  sealed class Track {
@@ -3943,13 +3935,14 @@ sealed class ChatTracking {
    if(group.Rows.Any(t=>t.Stable<2)||!Complete(group.Text))continue;
    // A continuation that starts at a missing previous row is not a new message.
    if(!Header.IsMatch(group.Text)&&!LocalAction.Starts(group.Text)&&!Speech.IsMatch(group.Text)&&Regex.IsMatch(group.Text,@"(?i)^(?:прочности|изначальное место|кислотные насосы|активировался\.\s+Причина|двери\s+осталось|приводили материал|повреждены\.|сервер[ау]\s*\|)"))continue;
-   var message=new TrackedChatMessage{Text=group.Text};
+   var message=new TrackedChatMessage{Text=group.Text,Colors=group.Colors};
    foreach(var track in group.Rows)track.Emitted=true;
-   PlayerPalette.ReadName(group.Text,group.Colors,message.Names);result.Add(message);
+   MessageColors.ReadName(group.Text,group.Colors,message.Names);result.Add(message);
   }
   return result;
  }
 }
+
 
 
 
