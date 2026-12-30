@@ -120,7 +120,7 @@ public sealed class SetupWindow:Form {
   Text="Area 74 · Установка";ClientSize=new Size(650,430);MinimumSize=Size;MaximumSize=Size;StartPosition=FormStartPosition.CenterScreen;FormBorderStyle=FormBorderStyle.FixedDialog;MaximizeBox=false;BackColor=Bg;ForeColor=Ink;Font=new Font("Segoe UI",10);AutoScaleMode=AutoScaleMode.Dpi;
   Icon=Icon.ExtractAssociatedIcon(Application.ExecutablePath);
   Controls.Add(new PictureBox{Location=new Point(24,22),Size=new Size(61,61),Image=new Bitmap(Assembly.GetExecutingAssembly().GetManifestResourceStream("area74.badge")),SizeMode=PictureBoxSizeMode.Zoom});
-  LabelAt("Area 74",100,19,400,38,new Font("Segoe UI",24,FontStyle.Bold),Ink);LabelAt("УСТАНОВКА HUD  /  2.57",102,60,460,24,new Font("Consolas",11,FontStyle.Regular),Mint);
+  LabelAt("Area 74",100,19,400,38,new Font("Segoe UI",24,FontStyle.Bold),Ink);LabelAt("УСТАНОВКА HUD  /  2.58",102,60,460,24,new Font("Consolas",11,FontStyle.Regular),Mint);
   LabelAt("Garry’s Mod · папка игры",24,110,590,25,Font,Ink);
   root.SetBounds(24,141,490,30);root.BackColor=PanelColor;root.ForeColor=Ink;root.BorderStyle=BorderStyle.FixedSingle;Controls.Add(root);
   ButtonAt(browse,"Обзор",526,139,100,32,PanelColor,Ink);browse.Click+=delegate{using(var dialog=new FolderBrowserDialog{Description="Выбери папку GarrysMod в Steam",SelectedPath=Directory.Exists(root.Text)?root.Text:"",ShowNewFolderButton=false})if(dialog.ShowDialog(this)==DialogResult.OK){root.Text=Area74Steam.NormalizeGame(dialog.SelectedPath)??dialog.SelectedPath;RefreshState();}};
@@ -154,6 +154,7 @@ public sealed class SetupWindow:Form {
  }
  void CloseAfterWork(){busy=false;Close();}
 }
+
 
 
 

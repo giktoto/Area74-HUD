@@ -796,7 +796,7 @@ partial class Hud:Form {
    int lines=1;
    using(var f=new Font("Segoe UI",16,GraphicsUnit.Pixel))if(g.MeasureString(d.Body,f).Width>480)lines=2;
    int height=46+21*(lines-1);
-   if(y+height>(neutral?693:493))break;
+   if(y+height>493)break;
    bool system=!chatMode&&d.Role=="Система безопасности";
    Color lineColor=system?amber:aqua;
    Fill(g,A(lineColor,y==255&&fresh?(int)(175+75*Math.Sin(t*5)):145),38,y+3,3,height-8);
@@ -920,19 +920,6 @@ partial class Hud:Form {
   float x=r.X+Bounce(time,r.Width-width,21),y=r.Y+Bounce(time,r.Height-width,13);
   g.DrawImage(chaosBadge,x,y,width,width);g.Restore(state);
  }
- void NeutralPanel(Graphics g,double t){
-  // The full footprint conceals the raw encoded chat. It is now one NRP history panel.
-  var hull=new[]{P(0,23),P(25,1),P(552,1),P(576,23),P(576,519),P(0,519)};
-  using(var brush=new LinearGradientBrush(new Rectangle(0,0,576,518),Steel(48),Steel(11),86f))g.FillPolygon(brush,hull);
-  Line(g,Steel(77),1.5f,P(0,23),P(25,1),P(552,1),P(576,23));
-  var panel=new[]{P(19,31),P(40,10),P(538,10),P(557,29),P(557,478),P(539,496),P(35,496),P(19,480)};
-  using(var brush=new SolidBrush(Color.FromArgb(8,17,22)))g.FillPolygon(brush,panel);
-  using(var pen=new Pen(Steel(5),3))g.DrawPolygon(pen,panel);
-  Line(g,Steel(77),1,P(18,481),P(34,498),P(540,498),P(559,479));
-  for(int y=51;y<487;y+=4)Fill(g,A(ice,4),32,y,510,1);
-  var state=g.Save();g.TranslateTransform(0,-200);Lower(g,t,true);g.Restore(state);
-  if(AuditRecording){using(var ink=new SolidBrush(red))g.FillEllipse(ink,499,9,6,6);TextAt(g,"REC",511,12,10,red,true,0,true);}
- }
  static Bitmap Metal(){
   var img=new Bitmap(1152,1036);
   using(var g=Graphics.FromImage(img)){
@@ -980,10 +967,9 @@ partial class Hud:Form {
   g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
   int extra=CameraExtra;
   g.ScaleTransform(Width/576f,Height/(518f+extra));
-  if(Faction==PlayerFaction.Neutral){NeutralPanel(g,t);return;}
   var all=Enumerable.ToArray(PanelEntries().OrderBy(e=>e.Id=="SCP-797"?1:0).ThenBy(e=>Ae.IsBreach(e.Id)?0:1).ThenBy(e=>(now-e.At).TotalSeconds>120).ThenBy(Ratio).ThenBy(e=>e.Id));
   var alarm=all.Any(e=>Ae.IsBreach(e.Id)||Ratio(e)<=.3&&(now-e.At).TotalSeconds<=120);
-  var color=Faction==PlayerFaction.Chaos?Color.FromArgb(85,170,126):alarm?red:jade;
+  var color=Faction==PlayerFaction.Chaos?Color.FromArgb(85,170,126):Faction==PlayerFaction.Foundation&&alarm?red:jade;
   if(extra==0)g.DrawImage(casing,0,0,576,518);
   else {
    const int cut=165;
@@ -991,7 +977,7 @@ partial class Hud:Form {
    for(int y=0;y<extra;y+=50){int height=Math.Min(50,extra-y);g.DrawImage(casing,new Rectangle(0,cut+y,576,height),new Rectangle(0,80*2,1152,height*2),GraphicsUnit.Pixel);}
    g.DrawImage(casing,new Rectangle(0,cut+extra,576,518-cut),new Rectangle(0,cut*2,1152,(518-cut)*2),GraphicsUnit.Pixel);
   }
-  var lowerState=g.Save();g.TranslateTransform(0,extra);Lower(g,t);g.Restore(lowerState);
+  var lowerState=g.Save();g.TranslateTransform(0,extra);Lower(g,t,Faction==PlayerFaction.Neutral);g.Restore(lowerState);
   var decor=g.Save();
   g.TranslateTransform(576,0);g.ScaleTransform(-1,1);
   Strip(g,color,t);
@@ -1006,7 +992,7 @@ partial class Hud:Form {
    Color c=n==0?Color.FromArgb(255,222,38):n==1?Color.FromArgb(235,116,40):Color.FromArgb(29,172,80);
    Color dormant=n==0?Color.FromArgb(86,76,29):n==1?Color.FromArgb(88,53,33):Color.FromArgb(15,53,32);
    Fill(g,dormant,570,y,5,height);
-   double left=((n==0?rpUntil:n==1?glowUntil:Faction==PlayerFaction.Foundation?Ae.IntrusionUntil:DateTime.MinValue)-now).TotalSeconds;
+   double left=((n==0&&Faction!=PlayerFaction.Neutral?rpUntil:n==1?glowUntil:n==2&&Faction==PlayerFaction.Foundation?Ae.IntrusionUntil:DateTime.MinValue)-now).TotalSeconds;
    if(left<=0)continue;
    float power=n==2?.82f:motion?(float)(Math.Min(1,left*2)*(.82+.18*Math.Cos(left*3))):.85f;
    using(var glow=new LinearGradientBrush(new Rectangle(551,0,26,1),A(c,0),A(c,(int)(92*power)),0f))
@@ -1035,7 +1021,7 @@ partial class Hud:Form {
    TextAt(g,"REC",496,170,13,red,true,0,true);
   }
   g.TranslateTransform(-120,0);
-  if(alt){
+  if(alt||Faction==PlayerFaction.Neutral){
    TextAt(g,"МГ",156,36,17,ice,true);
    TextAt(g,"УВЕДОМЛЕНИЯ",543,36,14,jade,true,2,true);
    if(mg.Count==0)TextAt(g,"Нет уведомлений",158,112,19,gray);
@@ -4131,6 +4117,7 @@ sealed class OwnRoleTracker {
  static readonly Regex Connect=new Regex(@"(?i)^Connected to\s+(\S+)");
  static readonly Regex StatusAddress=new Regex(@"(?im)^udp/ip\s*:\s*(\S+)");
  static readonly Regex StatusName=new Regex(@"(?m)^#\s+\d+\s+""([^""\r\n]+)""\s+\S+");
+ static readonly Regex StatusPlayers=new Regex(@"(?im)^players\s*:\s*(\d+)\s+humans?,\s*(\d+)\s+bots?");
  static bool IsServer(string address){return String.Equals(address.TrimEnd('.'),Area74Steam.Server,StringComparison.OrdinalIgnoreCase);}
  public static bool IsControlLine(string line){return line.StartsWith("Connecting to ",StringComparison.OrdinalIgnoreCase)||line.StartsWith("Restoring gamemode to sandbox",StringComparison.OrdinalIgnoreCase)||line.StartsWith("Disconnected from server",StringComparison.OrdinalIgnoreCase);}
  public static PlayerFaction Classify(string role){
@@ -4179,11 +4166,18 @@ sealed class OwnRoleTracker {
   var role=Job.Match(line);
   if(role.Success&&String.Equals(role.Groups[1].Value.Trim(),Nickname,StringComparison.Ordinal))Role=role.Groups[2].Value.Trim();
  }
+ public static bool CompleteStatus(string response){
+  var address=StatusAddress.Match(response);if(!address.Success)return false;
+  if(!IsServer(address.Groups[1].Value))return true;
+  var players=StatusPlayers.Match(response);int humans,bots;
+  if(!players.Success||!Int32.TryParse(players.Groups[1].Value,out humans)||!Int32.TryParse(players.Groups[2].Value,out bots))return false;
+  return StatusName.Matches(response).Count>=humans+bots;
+ }
  public void ProbeResult(string response,bool status){
   var name=NameReply.Match(response);if(name.Success)SetName(name.Groups[1].Value);
-  if(!status)return;
-  var address=StatusAddress.Match(response);bool valid=address.Success&&IsServer(address.Groups[1].Value);
-  if(!valid){onServer=false;Confirmed=false;Role="";NeedsStatus=true;return;}
+  if(!status||!CompleteStatus(response))return;
+  var address=StatusAddress.Match(response);
+  if(!IsServer(address.Groups[1].Value)){onServer=false;Confirmed=false;Role="";NeedsStatus=true;return;}
   // There is no unique identifier in DarkRP role announcements. Refuse to guess when the nickname is duplicated.
   int count=StatusName.Matches(response).Cast<Match>().Count(x=>String.Equals(x.Groups[1].Value,Nickname,StringComparison.Ordinal));
   onServer=true;Confirmed=Nickname.Length>0&&count==1;NeedsStatus=!Confirmed;
@@ -4214,7 +4208,18 @@ partial class Controller {
    File.WriteAllText(file,payload,Encoding.ASCII);if(!await GameChat.Trigger(game)||!await WaitLog(log,token+"_END"))return;
    if(closing||!Known(game,id))return;
    string tail=PositionTail(log,256*1024);int end=tail.LastIndexOf(token+"_END",StringComparison.Ordinal),begin=end<0?-1:tail.LastIndexOf(token+"_BEGIN",end,StringComparison.Ordinal);
-   if(begin>=0){ownRole.ProbeResult(tail.Substring(begin,end-begin),status);if(!status&&ownRole.NeedsStatus)nextIdentity=DateTime.UtcNow.AddSeconds(1);ApplyFaction();}
+   if(begin<0)return;
+   ownRole.ProbeResult(tail.Substring(begin,end-begin),false);
+   if(status){
+    // The server's status reply commonly follows the END echo. Wait for the complete player list.
+    DateTime deadline=DateTime.UtcNow.AddSeconds(3);
+    while(!closing&&Known(game,id)&&DateTime.UtcNow<deadline){
+     tail=PositionTail(log,256*1024);begin=tail.LastIndexOf(token+"_BEGIN",StringComparison.Ordinal);
+     if(begin>=0){string response=tail.Substring(begin);if(OwnRoleTracker.CompleteStatus(response)){ownRole.ProbeResult(response,true);break;}}
+     await Task.Delay(60);
+    }
+   }
+   if(!status&&ownRole.NeedsStatus)nextIdentity=DateTime.UtcNow.AddSeconds(1);ApplyFaction();
   }catch(IOException){}catch(UnauthorizedAccessException){}
   finally{if(original!=null&&payload!=null)try{if(File.Exists(file)&&File.ReadAllText(file)==payload)File.WriteAllText(file,original,Encoding.ASCII);}catch(IOException){}catch(UnauthorizedAccessException){}identityBusy=false;}
  }
