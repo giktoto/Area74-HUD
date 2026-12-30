@@ -884,7 +884,7 @@ partial class Hud:Form {
   if(word==null)word=new Font("Zekton Rg",25,FontStyle.Regular,GraphicsUnit.Pixel);
  }
  protected override void Dispose(bool disposing){
-  if(disposing){if(casing!=null)casing.Dispose();if(contaminationIcon!=null)contaminationIcon.Dispose();if(word!=null)word.Dispose();local.Dispose();}
+  if(disposing){if(casing!=null)casing.Dispose();if(chaosStaticBadge!=null)chaosStaticBadge.Dispose();if(contaminationIcon!=null)contaminationIcon.Dispose();if(word!=null)word.Dispose();local.Dispose();}
   base.Dispose(disposing);
  }
  static readonly PointF[] Hull={P(0,51),P(29,2),P(112,2),P(131,15),P(156,15),P(166,6),P(393,6),P(404,14),P(577,14),P(577,519),P(0,519),P(0,216),P(9,207),P(0,198)};
@@ -914,6 +914,43 @@ partial class Hud:Form {
  }
  static Bitmap LoadChaos(){using(var stream=typeof(Hud).Assembly.GetManifestResourceStream("chaos.png"))using(var img=new Bitmap(stream))return new Bitmap(img);}
  static readonly Bitmap chaosBadge=LoadChaos();
+ Bitmap chaosStaticBadge;
+ // Average source-pixel coverage in premultiplied color. This preserves the
+ // thin tips of the eight blades and prevents dark fringes around transparency.
+ internal static Bitmap ScaleStaticEmblem(Bitmap source,int size){
+  int sw=source.Width,sh=source.Height;
+  var sourcePixels=new byte[sw*sh*4];
+  var bits=source.LockBits(new Rectangle(0,0,sw,sh),ImageLockMode.ReadOnly,PixelFormat.Format32bppArgb);
+  try{for(int y=0;y<sh;y++)Marshal.Copy(IntPtr.Add(bits.Scan0,y*bits.Stride),sourcePixels,y*sw*4,sw*4);}finally{source.UnlockBits(bits);}
+  var output=new Bitmap(size,size,PixelFormat.Format32bppPArgb);
+  var outputPixels=new byte[size*size*4];double dx=sw/(double)size,dy=sh/(double)size,area=dx*dy;
+  for(int y=0;y<size;y++)for(int x=0;x<size;x++){
+   double left=x*dx,right=(x+1)*dx,top=y*dy,bottom=(y+1)*dy;
+   double alpha=0,blue=0,green=0,red=0;
+   for(int sy=(int)top;sy<Math.Min(sh,(int)Math.Ceiling(bottom));sy++)for(int sx=(int)left;sx<Math.Min(sw,(int)Math.Ceiling(right));sx++){
+    double weight=(Math.Min(right,sx+1)-Math.Max(left,sx))*(Math.Min(bottom,sy+1)-Math.Max(top,sy));
+    int i=(sy*sw+sx)*4;double coverage=sourcePixels[i+3]*weight;
+    alpha+=coverage;blue+=sourcePixels[i]*coverage;green+=sourcePixels[i+1]*coverage;red+=sourcePixels[i+2]*coverage;
+   }
+   int j=(y*size+x)*4;
+   outputPixels[j]=(byte)Math.Round(blue/(area*255));outputPixels[j+1]=(byte)Math.Round(green/(area*255));outputPixels[j+2]=(byte)Math.Round(red/(area*255));outputPixels[j+3]=(byte)Math.Round(alpha/area);
+  }
+  bits=output.LockBits(new Rectangle(0,0,size,size),ImageLockMode.WriteOnly,PixelFormat.Format32bppPArgb);
+  try{for(int y=0;y<size;y++)Marshal.Copy(outputPixels,y*size*4,IntPtr.Add(bits.Scan0,y*bits.Stride),size*4);}finally{output.UnlockBits(bits);}
+  return output;
+ }
+ void PaintStaticChaos(Graphics g){
+  var points=new[]{P(0,0),P(52,0),P(-52,0)};
+  g.TransformPoints(CoordinateSpace.Device,CoordinateSpace.World,points);
+  int size=Math.Max(1,(int)Math.Round(points[1].X-points[2].X));
+  if(chaosStaticBadge==null||chaosStaticBadge.Width!=size){
+   if(chaosStaticBadge!=null)chaosStaticBadge.Dispose();
+   chaosStaticBadge=ScaleStaticEmblem(chaosBadge,size);
+  }
+  // The cache already has the final device size; draw it once per physical pixel.
+  var state=g.Save();g.ResetTransform();
+  g.DrawImageUnscaled(chaosStaticBadge,(int)Math.Round(points[0].X-size/2.0),(int)Math.Round(points[0].Y-size/2.0));g.Restore(state);
+ }
  static readonly PointF[] UpperPanel={P(153,19),P(544,19),P(565,40),P(565,155),P(551,169),P(551,181),P(541,191),P(154,191),P(132,169),P(132,54)};
  // Metal() mirrors the chassis and PaintPanel translates the content by -120.
  static readonly PointF[] ChaosPanel=Array.ConvertAll(UpperPanel,q=>P(696-q.X,q.Y));
@@ -1013,7 +1050,7 @@ partial class Hud:Form {
   float cx=(float)Math.Round(510*sx)/sx,cy=(float)Math.Round(74*sy)/sy;
   g.TranslateTransform(cx,cy);
   g.ScaleTransform(.94f,.94f*sx/sy);
-  if(Faction==PlayerFaction.Chaos)g.DrawImage(chaosBadge,-52,-52,104,104);else Mark(g,ice,color,t);g.Restore(state);
+  if(Faction==PlayerFaction.Chaos)PaintStaticChaos(g);else Mark(g,ice,color,t);g.Restore(state);
   using(var brush=new SolidBrush(ice))
   using(var label=new GraphicsPath()){
    label.AddString(Faction==PlayerFaction.Chaos?"ПХ":"Area 74",word.FontFamily,(int)word.Style,word.Size,PointF.Empty,StringFormat.GenericTypographic);
