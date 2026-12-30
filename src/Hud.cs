@@ -914,11 +914,19 @@ partial class Hud:Form {
  }
  static Bitmap LoadChaos(){using(var stream=typeof(Hud).Assembly.GetManifestResourceStream("chaos.png"))using(var img=new Bitmap(stream))return new Bitmap(img);}
  static readonly Bitmap chaosBadge=LoadChaos();
- static float Bounce(double seconds,float distance,float velocity){double phase=(seconds*velocity)%(2*distance);return (float)(phase<=distance?phase:2*distance-phase);}
+ static readonly PointF[] UpperPanel={P(153,19),P(544,19),P(565,40),P(565,155),P(551,169),P(551,181),P(541,191),P(154,191),P(132,169),P(132,54)};
+ // Metal() mirrors the chassis and PaintPanel translates the content by -120.
+ static readonly PointF[] ChaosPanel=Array.ConvertAll(UpperPanel,q=>P(696-q.X,q.Y));
+ readonly ChaosBounce chaosBounce=new ChaosBounce(ChaosPanel);
  void ChaosScreen(Graphics g,double time){
-  const int width=66;var r=new RectangleF(158,31,381,148);var state=g.Save();g.SetClip(r,CombineMode.Intersect);
-  float x=r.X+Bounce(time,r.Width-width,21),y=r.Y+Bounce(time,r.Height-width,13);
-  g.DrawImage(chaosBadge,x,y,width,width);g.Restore(state);
+  var state=g.Save();
+  using(var clip=new GraphicsPath()){
+   clip.AddPolygon(ChaosPanel);g.SetClip(clip,CombineMode.Intersect);
+   PointF center=chaosBounce.Step(time);float half=ChaosBounce.ImageSize/2f;
+   g.InterpolationMode=InterpolationMode.HighQualityBicubic;
+   g.DrawImage(chaosBadge,center.X-half,center.Y-half,ChaosBounce.ImageSize,ChaosBounce.ImageSize);
+  }
+  g.Restore(state);
  }
  static Bitmap Metal(){
   var img=new Bitmap(1152,1036);
@@ -928,7 +936,7 @@ partial class Hud:Form {
    Random rand=new Random(19);
    for(int j=0;j<40000;j++)Fill(g,A(j%2==0?ice:Color.Black,rand.Next(6,24)),rand.Next(1152)/2f,rand.Next(1036)/2f,rand.Next(1,9)*.5f,.5f);
    using(var p=new Pen(Steel(91),2.6f))g.DrawPolygon(p,Hull);
-   var panel=new[]{P(153,19),P(544,19),P(565,40),P(565,155),P(551,169),P(551,181),P(541,191),P(154,191),P(132,169),P(132,54)};
+   var panel=UpperPanel;
    using(var b=new SolidBrush(Color.FromArgb(11,19,24)))g.FillPolygon(b,panel);
    using(var p=new Pen(Steel(5),2))g.DrawPolygon(p,panel);
    Line(g,Steel(77),1,P(131,170),P(153,192),P(542,192),P(553,181));
@@ -3973,6 +3981,73 @@ sealed class TrackedChatMessage {
   return colors.Any(c=>!c.IsEmpty)?colors:null;
  }
 }
+sealed class ChaosBounce {
+ public const float ImageSize=66;
+ const float Radius=ImageSize*118f/256f;
+ readonly PointF[] shape;
+ readonly Wall[] walls;
+ PointF center=new PointF(347,105),velocity=new PointF(21,13);
+ double lastTime=Double.NaN;
+ public PointF Center{get{return center;}}
+ public PointF Velocity{get{return velocity;}}
+ public PointF[] Vertices{get{return Array.ConvertAll(shape,p=>Add(center,p));}}
+ sealed class Axis {
+  public PointF Normal;public double Min,Max,ShapeMin,ShapeMax;
+ }
+ sealed class Wall {public Axis[] Axes;}
+ static PointF Add(PointF a,PointF b){return new PointF(a.X+b.X,a.Y+b.Y);}
+ static PointF Sub(PointF a,PointF b){return new PointF(a.X-b.X,a.Y-b.Y);}
+ static PointF Scale(PointF p,double k){return new PointF((float)(p.X*k),(float)(p.Y*k));}
+ static double Dot(PointF a,PointF b){return (double)a.X*b.X+(double)a.Y*b.Y;}
+ static PointF Normal(PointF edge){double length=Math.Sqrt(Dot(edge,edge));return new PointF((float)(-edge.Y/length),(float)(edge.X/length));}
+ public ChaosBounce(PointF[] panel){
+  shape=Enumerable.ToArray(Enumerable.Range(0,8).Select(i=>{double a=(-67.5+45*i)*Math.PI/180;return new PointF((float)(Radius*Math.Cos(a)),(float)(Radius*Math.Sin(a)));}));
+  // Match the inside of the panel's two-pixel border, including its recessed corner.
+  double orientation=0;for(int i=0;i<panel.Length;i++){var a=panel[i];var b=panel[(i+1)%panel.Length];orientation+=(double)a.X*b.Y-(double)a.Y*b.X;}
+  var inset=new PointF[panel.Length];
+  for(int i=0;i<panel.Length;i++){
+   var p=panel[i];var a=Scale(Normal(Sub(p,panel[(i+panel.Length-1)%panel.Length])),Math.Sign(orientation));
+   var b=Scale(Normal(Sub(panel[(i+1)%panel.Length],p)),Math.Sign(orientation));
+   inset[i]=Add(p,Scale(Add(a,b),1/(1+Dot(a,b))));
+  }
+  walls=new Wall[inset.Length];
+  for(int i=0;i<inset.Length;i++){
+   var a=inset[i];var b=inset[(i+1)%inset.Length];
+   var normals=new List<PointF>{Normal(Sub(b,a))};
+   for(int j=0;j<shape.Length;j++)normals.Add(Normal(Sub(shape[(j+1)%shape.Length],shape[j])));
+   walls[i]=new Wall{Axes=Enumerable.ToArray(normals.Select(n=>new Axis{Normal=n,Min=Math.Min(Dot(a,n),Dot(b,n)),Max=Math.Max(Dot(a,n),Dot(b,n)),ShapeMin=shape.Min(p=>Dot(p,n)),ShapeMax=shape.Max(p=>Dot(p,n))}))};
+  }
+ }
+ // Sweep the visible octagon against each finite wall segment. Testing both sets
+ // of axes handles vertex-to-edge contact, including the recess in the screen.
+ bool Collision(Wall wall,double duration,out double hit,out PointF normal){
+  hit=Double.NegativeInfinity;normal=PointF.Empty;double exit=Double.PositiveInfinity;
+  foreach(var axis in wall.Axes){
+   double position=Dot(center,axis.Normal),speed=Dot(velocity,axis.Normal);
+   double low=axis.Min-position-axis.ShapeMax,high=axis.Max-position-axis.ShapeMin;
+   if(Math.Abs(speed)<1e-7){if(low>0||high<0)return false;continue;}
+   double a=low/speed,b=high/speed;if(a>b){double swap=a;a=b;b=swap;}
+   if(a>hit){hit=a;normal=axis.Normal;}
+   exit=Math.Min(exit,b);if(hit>exit)return false;
+  }
+  return hit>=-1e-6&&hit<=duration&&exit>=0&&!normal.IsEmpty;
+ }
+ public void Advance(double duration){
+  for(int iteration=0;duration>1e-7&&iteration<16;iteration++){
+   double earliest=duration;PointF normal=PointF.Empty;
+   foreach(var wall in walls){double hit;PointF axis;if(Collision(wall,earliest,out hit,out axis)){earliest=Math.Max(0,hit);normal=axis;}}
+   if(normal.IsEmpty){center=Add(center,Scale(velocity,duration));break;}
+   // Stay a tiny fraction of a pixel inside the panel to avoid rounding into a wall.
+   double travel=Math.Max(0,earliest-0.00002);center=Add(center,Scale(velocity,travel));
+   velocity=Sub(velocity,Scale(normal,2*Dot(velocity,normal)));duration-=earliest;
+  }
+ }
+ public PointF Step(double time){
+  if(!Double.IsNaN(lastTime)&&time>0&&lastTime>0&&time>=lastTime)Advance(Math.Min(.25,time-lastTime));
+  lastTime=time;return center;
+ }
+}
+
 sealed class ChatLogMerge {
  sealed class Pending {
   public TrackedChatMessage Message;public DateTime At;public bool FromLog,Emitted,Paired;
