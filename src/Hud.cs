@@ -1,4 +1,4 @@
-﻿using System.Drawing.Drawing2D;
+using System.Drawing.Drawing2D;
 using System;
 using System.IO;
 using System.Text;
@@ -194,7 +194,11 @@ static class LocalAction {
   return Is(line)||Admin(line)||SpeechProtocol.IsTagged(line)||Regex.IsMatch(line,@"(?i)^\s*(?:~|/(?:me|do|try|roll)\b|\*|Колесо\s+Фортуны\b|[^:|]+\s*\|\s*[^:|]{2,44}$|(?:администратор|модератор)\s+)");
  }
 }
+sealed class PhysicalChatRow {
+ public int Y,First,Last,Pitch,Right;public string Text;public bool Damaged;public Color FirstColor,LastColor;public List<Color> Colors;
+}
 sealed class GridFrame {
+ public bool Trackable,ClearBackdrop;public readonly List<PhysicalChatRow> Physical=new List<PhysicalChatRow>();
  public string Text;
  public readonly HashSet<string> Damaged=new HashSet<string>(StringComparer.Ordinal);
  public readonly List<KeyValuePair<string,Color>> Names=new List<KeyValuePair<string,Color>>();
@@ -229,6 +233,16 @@ class GridReader {
   if(anchor<21||bad>2||parity!=0||code==0||code>Table.Length)return '\0';
   return Table[code-1];
  }
+ static bool BlankCell(int[] pixels,int w,int h,int x,int y,int step,Color backdrop){
+  int rows=step==10?11:16;
+  if(x<0||x+step-2>=w||y+rows>h)return false;
+  int changed=0;
+  for(int j=0;j<rows;j++)for(int k=0;k<step-2;k++){
+   int c=pixels[(y+j)*w+x+k];int r=((c>>16)&255)-backdrop.R,g=((c>>8)&255)-backdrop.G,b=(c&255)-backdrop.B;
+   if(r*r+g*g+b*b>22*22&&++changed>2)return false;
+  }
+  return true;
+ }
  static readonly Regex Start=new Regex(@"(?i)^(?:[#！!]|Хотите поддержать сервер|Нажмите F6|\[(?!\s*[-−–—]?\s*\d+\s*/)|>\[|◄|\*Console|\((L?OOC)\)|Колесо Фортуны|[^:]{1,28}:\s)");
  static readonly Regex Channel=new Regex(@"(?i)^(?:[#！!]|Хотите поддержать сервер|Нажмите F6|\[(?!\s*[-−–—]?\s*\d+\s*/)|>\[|◄|\*Console|\((L?OOC)\)|Колесо Фортуны)");
  public static string Read(Bitmap image){return ReadFrame(image).Text;}
@@ -237,9 +251,9 @@ class GridReader {
   int w=image.Width,h=image.Height;
   var bits=image.LockBits(new Rectangle(0,0,w,h),ImageLockMode.ReadOnly,PixelFormat.Format32bppArgb);
   bool[] strong=new bool[w*h];byte[] a=new byte[w*h],row=new byte[w*4];int[] pixels=new int[w*h];
-  bool purple=false;
+  bool purple=false; int bs=0,gs=0,rs=0;
   try{
-   int count=0,bs=0,gs=0,rs=0;
+   int count=0;
    for(int y=h/6;y<9*h/10;y+=9){
     Marshal.Copy(IntPtr.Add(bits.Scan0,y*bits.Stride),row,0,row.Length);
     for(int x=w/8;x<w*7/8;x+=13){
@@ -266,17 +280,20 @@ class GridReader {
   }finally{image.UnlockBits(bits);}
   var lines=new List<string>();var uncertain=new List<bool>();
   int prevY=-999,prevLen=0,prevEnd=0;
-  int rightEdge=w-30;
+  int rightEdge=w-30,leftEdge=0;
+  var backdrop=Color.FromArgb(rs,gs,bs);
   if(purple){
-   for(int x=w-1;x>=w/2;x--){
-    int votes=0;for(int y=h/6;y<9*h/10;y+=9)if(a[y*w+x]==0)votes++;
-    if(votes>=Math.Max(3,h/24)){rightEdge=x-7;break;}
-   }
+   frame.Trackable=true;
+   // The capture rectangle and the configured chat panel share the same 480p coordinate system.
+   double scale=h/198.0;
+   leftEdge=(int)(15*scale);
+   rightEdge=Math.Min(w-8,(int)(221*scale)-7);
   }
+  if(purple){int total=0,clean=0;for(int y=h/3;y<9*h/10;y+=8)for(int x=leftEdge+10;x<rightEdge;x+=8){total++;if(a[y*w+x]==0)clean++;}frame.ClearBackdrop=total>0&&clean*100>=total*88;}
   for(int y=0;y<=h-11;y++){
    int last=-1,first=-1,step=0,bright=0,seenGlyphs=0;
    var line=new StringBuilder();var colors=new List<Color>();bool gap=false;
-   for(int x=0;x<=w-8;x++){
+   for(int x=purple?leftEdge:0;x<=(purple?rightEdge:w-8);x++){
     int i=y*w+x;
     if(a[i]==0||a[i+w]==0||a[i+2*w]!=0||(x>0&&a[i-1]!=0))continue;
     int j=1;while(j<15&&x+j<w&&a[i+j]!=0&&a[i+w+j]!=0)j++;
@@ -294,12 +311,18 @@ class GridReader {
     if(last>=0){
      int dx=x-last;
      if(dx%step!=0||dx>step*16)continue;
-     if(dx>step){gap=true;line.Append(' ',dx/step-1);for(int k=1;k<dx/step;k++)colors.Add(Color.Empty);}
+     if(dx>step){for(int k=1;k<dx/step;k++)if(!purple||!BlankCell(pixels,w,h,last+k*step,y,step,backdrop))gap=true;line.Append(' ',dx/step-1);for(int k=1;k<dx/step;k++)colors.Add(Color.Empty);}
     }else first=x;
     seenGlyphs++;if(strong[i])bright++;line.Append(c);colors.Add(Color.FromArgb(pixels[i]));last=x;x+=j-1;
    }
    if(last<0||bright*2<seenGlyphs)continue;
    string s=line.ToString();
+   if(purple){
+    int expected=leftEdge+(int)Math.Round(4*h/198.0);
+    bool damaged=gap||first>expected+2;
+    for(int x=last+step;x<=rightEdge;x+=step)if(!BlankCell(pixels,w,h,x,y,step,backdrop)){damaged=true;break;}
+    frame.Physical.Add(new PhysicalChatRow{Y=y,First=first,Last=last,Pitch=step,Right=rightEdge,Text=s,Damaged=damaged,Colors=colors,FirstColor=colors.FirstOrDefault(c=>!c.IsEmpty),LastColor=colors.LastOrDefault(c=>!c.IsEmpty)});
+   }
    if(!gap)PlayerPalette.ReadName(s,colors,frame.Names);
    int n=lines.Count;
    string next=s.TrimStart(),prior=n>0?lines[n-1]:"";
@@ -618,7 +641,7 @@ partial class Hud:Form {
   if(!reader.Rows.Values.Any(e=>e.Id==next))
    reader.Rows[next+" ?"]=new Entry{Id=next,Block="",At=Now,Pending=true};
  }
- public void ResetFeeds(){Rage.Reset();Ae.Reset();reader.Rows.Clear();journal.Clear();previous.Clear();echoes.Clear();uncertainFrames.Clear();air.Clear();received.Clear();roles.Clear();roleSeen.Clear();lastReports.Clear();inactive.Clear();inactiveSince.Clear();history=false;foreach(var snapshot in snapshots)snapshot.Clear();localFeed.Clear();rpUntil=glowUntil=DateTime.MinValue;messages.Clear();mg.Clear();chat.Clear();}
+ public void ResetFeeds(){Rage.Reset();Ae.Reset();reader.Rows.Clear();journal.Clear();previous.Clear();echoes.Clear();uncertainFrames.Clear();chatTracking.Clear();air.Clear();received.Clear();roles.Clear();roleSeen.Clear();lastReports.Clear();inactive.Clear();inactiveSince.Clear();history=false;foreach(var snapshot in snapshots)snapshot.Clear();localFeed.Clear();rpUntil=glowUntil=DateTime.MinValue;messages.Clear();mg.Clear();chat.Clear();}
  static string Clean(string s){return Regex.Replace(s.ToLowerInvariant(),@"[^\p{L}\d]","").Replace('а','a').Replace('о','o').Replace('е','e').Replace('с','c').Replace('р','p');}
  static bool Near(string a,string b){
   if(a==b)return true;
@@ -1967,7 +1990,7 @@ partial class Controller:ApplicationContext{
     if(epoch!=historyEpoch)return;
     var grid=await Task.Run(()=>GridReader.ReadFrame(b));
     if(paused||closing||h!=target||epoch!=historyEpoch||!Known(h,pid))return;
-    if(!writing){foreach(var pair in grid.Names)hud.journal.Palette.Observe(pair.Key,pair.Value);hud.Incoming(grid.Text,grid.Damaged);}
+    if(!writing)hud.IncomingFrame(grid);
     if(!hud.motion)hud.Invalidate();
     Status((GetForegroundWindow()==h?"Код":"Код в фоне")+"  ·  кадр "+frameAt.ToLocalTime().ToString("HH:mm:ss"));
    }
@@ -2266,6 +2289,12 @@ partial class Hud{
  DateTime emptyAt;
  bool freshGrid;
  readonly Dictionary<string,int> uncertainFrames=new Dictionary<string,int>();
+ readonly ChatTracking chatTracking=new ChatTracking();
+ public void IncomingFrame(GridFrame frame){
+  if(!frame.Trackable){chatTracking.Obscured(Now);return;}
+  freshGrid=true;
+  try{foreach(var message in chatTracking.Update(frame,Now)){foreach(var pair in message.Names)journal.Palette.Observe(pair.Key,pair.Value);AcceptGridLine(message.Text);}}finally{freshGrid=false;}
+ }
  public List<string> sample,sampleUnverified; public void Incoming(string grid,HashSet<string> damaged=null){freshGrid=true;try{HandleGrid(grid,damaged);}finally{freshGrid=false;}}
  void HandleGrid(string grid,HashSet<string> uncertain){
   var rows=AeProtocol.JoinRows(grid);
@@ -2318,8 +2347,11 @@ partial class Hud{
   if(previous.Count>48)previous.RemoveRange(0,previous.Count-48);
   for(int j=from;j<rows.Count;j++){
    if(skip[j])continue;
-   string line=rows[j];
-   if(line=="◄|"||line=="|"||line=="▞")continue;
+   AcceptGridLine(rows[j]);
+  }
+ }
+ void AcceptGridLine(string line){
+   if(line=="◄|"||line=="|"||line=="▞")return;
    bool comparable=Regex.IsMatch(line,@"(?i)^(?:\[Система безопасности|\[ПЕЙДЖЕР|\[РП-ЧАТ|[\[(]L?OOC|>?\[РАЦИЯ)");
    if(sample!=null&&comparable)sample.Add(line);
    int before=journal.Version;
@@ -2335,8 +2367,7 @@ partial class Hud{
    if(before==journal.Version&&AeProtocol.Read(line)==null&&!line.StartsWith("[DarkRP]")&&!Regex.IsMatch(line,@"(?i)^(КС\s*:|\[?\d+\s*/|прочности)"))journal.Push(10,"","",line);
    if(sampleUnverified!=null&&(!comparable||journal.Version==before||journal.Rows.Last().Channel==10))
     sampleUnverified.Add((journal.Version==before?"Без категории":Archive.Names[journal.Rows.Last().Channel])+" | "+line);
-  }
- }
+}
 }
 class TerminalFonts {
  [DllImport("gdi32.dll",CharSet=CharSet.Unicode)]static extern int AddFontResourceExW(string path,uint flags,IntPtr zero);
@@ -3751,4 +3782,128 @@ sealed class GameAudioFocus:IDisposable{
   return minimized||(!gameFocused&&!(menuActive&&menuFocused));
  }
 }
+
+sealed class TrackedChatMessage {
+ public string Text;
+ public readonly List<KeyValuePair<string,Color>> Names=new List<KeyValuePair<string,Color>>();
+}
+sealed class ChatTracking {
+ sealed class Track {
+  public PhysicalChatRow Best;public int Y,Stable;public DateTime Last;public bool Emitted;
+ }
+ sealed class Group {
+  public readonly List<Track> Rows=new List<Track>();public string Text="";
+  public Track Last{get{return Rows[Rows.Count-1];}}
+  public void Add(Track row){Text+=(Text.Length==0?"":" ")+row.Best.Text.Trim();Rows.Add(row);}
+ }
+ readonly List<Track> tracks=new List<Track>(); DateTime blankSince=DateTime.MinValue;
+ static readonly Regex Header=new Regex(@"(?i)^(?:\[(?:Система безопасности|ПЕЙДЖЕР[^\]]*|РП-ЧАТ|DarkRP|IGS|[!#])\]|[\[(]L?OOC[\])]|[>\[]+РАЦИЯ|◄\||Колесо\s+Фортуны\b|\((?:Ш[её]пот|Крик)\))");
+ static readonly Regex SecurityValue=new Regex(@"\[\s*[-−–—]?\d+\s*/\s*\d+\s*\]");
+ static readonly Regex Speech=new Regex(@"^[\p{L}\d_][^\[\]<>]{0,69}?:\s+\S");
+ static bool Security(string text){return text.StartsWith("[Система безопасности]",StringComparison.OrdinalIgnoreCase);}
+ static bool Pager(string text){return text.StartsWith("[ПЕЙДЖЕР",StringComparison.OrdinalIgnoreCase);}
+ static bool JoinLeave(string text){return text.StartsWith("◄|");}
+ static bool TaggedSpeech(string text){return Regex.IsMatch(text,@"(?i)^(?:[\[(]L?OOC[\])]|\[РП-ЧАТ\]|[>\[]+РАЦИЯ|\((?:Ш[её]пот|Крик)\))");}
+ static bool AdminTail(string text){return Regex.IsMatch(text,@"(?i)\b(?:вернул[аи]?\s+на|телепортировал[аи]?|установил[аи]?\s+для\s+.+?\s+роль\s*[-–—:]|выдал[аи]?\s+(?:наказание|предупреждение|бан))\s*$");}
+ static bool Similar(PhysicalChatRow observed,PhysicalChatRow prior){
+  if(observed.Text==prior.Text&&observed.First==prior.First)return true;
+  if(!observed.Damaged)return false;
+  int offset=(observed.First-prior.First)/Math.Max(1,prior.Pitch),matched=0;
+  for(int j=0;j<observed.Text.Length;j++){
+   char c=observed.Text[j];if(c==' ')continue;int i=j+offset;
+   if(i<0||i>=prior.Text.Length||prior.Text[i]!=c)return false;matched++;
+  }
+  return matched>=2;
+ }
+ public void Clear(){tracks.Clear();blankSince=DateTime.MinValue;}
+ void Expire(DateTime now){tracks.RemoveAll(t=>(now-t.Last).TotalSeconds>14);}
+ public void Obscured(DateTime now){blankSince=DateTime.MinValue;Expire(now);}
+ int Shift(List<PhysicalChatRow> rows){
+  int step=rows[0].Pitch==10?15:21,best=0,score=0;
+  int min=tracks.Count==0?int.MaxValue:tracks.Min(t=>t.Y);
+  bool grew=rows.Count>tracks.Count;
+  for(int shift=0;shift<=step*20;shift+=step){
+   int value=0;
+   foreach(var row in rows){var match=tracks.FirstOrDefault(t=>t.Y-shift==row.Y&&Similar(row,t.Best));if(match!=null)value+=row.Damaged?1:Math.Min(45,row.Text.Length)+2;}
+   if(value>score||value>0&&value==score&&grew&&rows[0].Y<min&&shift>best){score=value;best=shift;}
+  }
+  return best;
+ }
+ static bool SameColor(Color x,Color y){int r=x.R-y.R,g=x.G-y.G,b=x.B-y.B;return r*r+g*g+b*b<35*35;}
+ static bool Wrap(Group prior,Track next){
+  var p=prior.Last.Best;var n=next.Best;string text=prior.Text,s=n.Text.Trim();
+  if(prior.Last.Emitted!=next.Emitted||n.Y-p.Y!=(p.Pitch==10?15:21)||Header.IsMatch(s))return false;
+  if(AeProtocol.CanJoin(text,s)||LocalAction.AdminCanJoin(text,s)||LocalAction.AdminMetadata(s)&&LocalAction.Admin(text))return true;
+  if(JoinLeave(text))return !text.EndsWith("|►")&&Regex.IsMatch(s,@"(?i)(?:Присоединился|Вышел|сервер[ау]|\|►)");
+  if(AdminTail(text))return true;
+  if(LocalAction.Starts(s)||SpeechProtocol.IsTagged(s))return false;
+  int word=s.TakeWhile(c=>!char.IsWhiteSpace(c)).Count();
+  bool wrapped=p.Last+p.Pitch*(word+1)>p.Right-p.Pitch;
+  if(Security(text))return SameColor(p.LastColor,n.FirstColor)&&(!Complete(text)||wrapped||Regex.IsMatch(s,@"(?i)^(?:прочности|прочность|\[?[-−]?\d+/|кислотные насосы|SCP-\d+)"));
+  if(Pager(text)&&!Regex.IsMatch(text,@":\s*\S"))return true;
+  if(TaggedSpeech(text)||Pager(text))return !Speech.IsMatch(s)&&(wrapped||p.Text.Length>=14&&SameColor(p.LastColor,n.FirstColor));
+  if(LocalAction.Complete(text))return false;
+  if(Speech.IsMatch(s))return false;
+  return wrapped&&SameColor(p.LastColor,n.FirstColor);
+ }
+ static bool Complete(string text){
+  if(text.Length<3)return false;
+  if(Security(text)){
+   if(Regex.IsMatch(text,@"(?i)кислотные\s+насосы"))return Regex.Matches(text,@"\[\s*[0-6]\s*/\s*6\s*\]").Count==3;
+   if(Regex.IsMatch(text,@"(?i)SCP[- ]?\d+.*(?:двер|загрязняет|прочност|поврежд|коррози|проверялась|сегмент)")){
+    if(Regex.IsMatch(text,@"(?i)(?:сломал[аи]?|сломаны|СРОЧНО\s+ПОЧИНИТЕ|сбежал)"))return true;
+    if(!SecurityValue.IsMatch(text))return false;
+    if(Regex.IsMatch(text,@"(?i)загрязняет")&&!Regex.IsMatch(text,@"\[\d+/∞\]"))return false;
+    return true;
+   }
+   if(Regex.IsMatch(text,@"(?i)SCP[- ]?\d+.*ломает|неизвестное\s+вещество|давно\s+не\s+(?:приводили|проверялась)|подвергается\s+коррозии"))return SecurityValue.IsMatch(text);
+   return Regex.IsMatch(text,@"[.!?]$|\]$")||text.Length>45;
+  }
+  if(Pager(text))return Regex.IsMatch(text,@"^\[ПЕЙДЖЕР[^\]]*\]\s*.+?:\s*\S+");
+  if(JoinLeave(text))return text.EndsWith("|►")&&Regex.IsMatch(text,@"(?i)(?:Присоединился|Вышел)\(а(?:сь)?\).+сервер");
+  var ae=AeProtocol.Read(text);if(ae!=null)return ae.Kind!=AeEventKind.Incomplete;
+  if(LocalAction.AdminIncomplete(text)||AdminTail(text))return false;
+  if(TaggedSpeech(text))return Regex.IsMatch(text,@":\s*\S+");
+  if(Char.IsPunctuation(text[0])&&!Header.IsMatch(text)&&!LocalAction.Starts(text))return false;
+  return true;
+ }
+ public List<TrackedChatMessage> Update(GridFrame frame,DateTime now){
+  var result=new List<TrackedChatMessage>();Expire(now);
+  var rows=frame.Physical.OrderBy(r=>r.Y).ToList();if(rows.Count==0){if(frame.ClearBackdrop){if(blankSince==DateTime.MinValue)blankSince=now;if((now-blankSince).TotalSeconds>=2)tracks.Clear();}else blankSince=DateTime.MinValue;return result;}blankSince=DateTime.MinValue;
+  int shift=Shift(rows);foreach(var track in tracks)track.Y-=shift;tracks.RemoveAll(t=>t.Y<0);
+  var visible=new List<Track>();
+  foreach(var row in rows){
+   var track=tracks.FirstOrDefault(t=>t.Y==row.Y);
+   if(track!=null&&(Similar(row,track.Best)||row.Damaged)){
+    track.Last=now;
+    if(!row.Damaged){if(track.Best.Text==row.Text)track.Stable++;else track.Stable=1;track.Best=row;}
+    visible.Add(track);continue;
+   }
+   if(row.Damaged)continue;
+   if(track!=null)tracks.Remove(track);
+   track=new Track{Y=row.Y,Best=row,Last=now,Stable=1};tracks.Add(track);visible.Add(track);
+  }
+  // Use track positions, even if originally found on an earlier frame.
+  foreach(var track in visible)track.Best.Y=track.Y;
+  var groups=new List<Group>();
+  foreach(var track in visible.OrderBy(t=>t.Y)){
+   var group=groups.LastOrDefault();if(group==null||!Wrap(group,track)){group=new Group();groups.Add(group);}group.Add(track);
+  }
+  foreach(var group in groups){
+   if(group.Rows.Any(t=>t.Emitted))continue;
+   if(group.Rows.Any(t=>t.Stable<2)||!Complete(group.Text))continue;
+   // A continuation that starts at a missing previous row is not a new message.
+   if(!Header.IsMatch(group.Text)&&!LocalAction.Starts(group.Text)&&!Speech.IsMatch(group.Text)&&Regex.IsMatch(group.Text,@"(?i)^(?:прочности|изначальное место|кислотные насосы|активировался\.\s+Причина|двери\s+осталось|приводили материал|повреждены\.|сервер[ау]\s*\|)"))continue;
+   var message=new TrackedChatMessage{Text=group.Text};
+   foreach(var track in group.Rows){track.Emitted=true;PlayerPalette.ReadName(track.Best.Text,track.Best.Colors,message.Names);}result.Add(message);
+  }
+  return result;
+ }
+}
+
+
+
+
+
+
 
