@@ -372,7 +372,7 @@ class MgLog {
      if(b!=10){if(pending.Count<8192)pending.Add((byte)b);continue;}
      string s=Encoding.UTF8.GetString(pending.ToArray()).TrimStart(' ','\t','\uFEFF').TrimEnd('\r');
      pending.Clear();
-     if(s.StartsWith("[DarkRP] ",StringComparison.OrdinalIgnoreCase)||RageTimer.IsRoar(s)||RageTimer.SessionBoundary(s)||OwnRoleTracker.IsControlLine(s))result.AppendLine(s);
+     if(s.StartsWith("[DarkRP] ",StringComparison.OrdinalIgnoreCase)||RageTimer.IsRoar(s)||RageTimer.SessionBoundary(s)||OwnRoleTracker.IsControlLine(s)||ChatLogMerge.IsChannel(s))result.AppendLine(s);
     }
    }
    return result.ToString();
@@ -642,7 +642,7 @@ partial class Hud:Form {
   if(!reader.Rows.Values.Any(e=>e.Id==next))
    reader.Rows[next+" ?"]=new Entry{Id=next,Block="",At=Now,Pending=true};
  }
- public void ResetFeeds(){Rage.Reset();Ae.Reset();reader.Rows.Clear();journal.Clear();previous.Clear();echoes.Clear();uncertainFrames.Clear();chatTracking.Clear();air.Clear();received.Clear();roles.Clear();roleSeen.Clear();lastReports.Clear();inactive.Clear();inactiveSince.Clear();history=false;foreach(var snapshot in snapshots)snapshot.Clear();localFeed.Clear();rpUntil=glowUntil=DateTime.MinValue;messages.Clear();chaosMessages.Clear();oocFeed.Clear();mg.Clear();chat.Clear();}
+ public void ResetFeeds(){Rage.Reset();Ae.Reset();reader.Rows.Clear();journal.Clear();previous.Clear();echoes.Clear();uncertainFrames.Clear();chatTracking.Clear();chatLogMerge.Clear();air.Clear();received.Clear();roles.Clear();roleSeen.Clear();lastReports.Clear();inactive.Clear();inactiveSince.Clear();history=false;foreach(var snapshot in snapshots)snapshot.Clear();localFeed.Clear();rpUntil=glowUntil=DateTime.MinValue;messages.Clear();chaosMessages.Clear();oocFeed.Clear();mg.Clear();chat.Clear();}
  static string Clean(string s){return Regex.Replace(s.ToLowerInvariant(),@"[^\p{L}\d]","").Replace('а','a').Replace('о','o').Replace('е','e').Replace('с','c').Replace('р','p');}
  static bool Near(string a,string b){
   if(a==b)return true;
@@ -2087,7 +2087,7 @@ partial class Controller:ApplicationContext{
     if(updates.Split('\n').Any(line=>line.StartsWith("Connected to ",StringComparison.OrdinalIgnoreCase)||OwnRoleTracker.IsControlLine(line.Trim()))){hud.ResetFeeds();nextIdentity=now;}
     if(ownRole.Observe(updates)&&ownRole.NeedsStatus)nextIdentity=now;
    }ApplyFaction();
-   if(!paused&&updates.Length!=0){hud.Social(updates);hud.Invalidate();}
+   if(!paused){hud.ConsoleChat(updates);if(updates.Length!=0)hud.Invalidate();}
    else if(paused&&updates.Length!=0)foreach(string line in updates.Split('\n'))hud.Rage.Observe(line.Trim(),now);
   }
   bool mini=GameCapture.IsIconic(h);
@@ -2372,11 +2372,25 @@ partial class Hud{
  bool freshGrid;
  readonly Dictionary<string,int> uncertainFrames=new Dictionary<string,int>();
  readonly ChatTracking chatTracking=new ChatTracking();
+ readonly ChatLogMerge chatLogMerge=new ChatLogMerge();
+ public void ConsoleChat(string updates){
+  var other=new StringBuilder();
+  foreach(string raw in updates.Split('\n')){string line=raw.Trim();if(ChatLogMerge.IsChannel(line))chatLogMerge.Log(line,Now);else if(line.Length!=0)other.AppendLine(line);}
+  if(other.Length!=0)Social(other.ToString());
+  EmitMerged();
+ }
+ void EmitMerged(){
+  freshGrid=true;try{foreach(var message in chatLogMerge.Drain(Now)){journal.Source=message;AcceptGridLine(message.Text,false);}}finally{journal.Source=null;freshGrid=false;}
+ }
  public void ResetChatGeometry(){chatTracking.Clear();previous.Clear();uncertainFrames.Clear();}
  public void IncomingFrame(GridFrame frame){
   if(!frame.Trackable){chatTracking.Obscured(Now);return;}
   freshGrid=true;
-  try{foreach(var message in chatTracking.Update(frame,Now)){journal.Source=message;AcceptGridLine(message.Text);}}finally{journal.Source=null;freshGrid=false;}
+  try{foreach(var message in chatTracking.Update(frame,Now)){
+   if(ChatLogMerge.IsChannel(message.Text)){if(sample!=null&&Comparable(message.Text))sample.Add(message.Text);chatLogMerge.Screen(message,Now);}
+   else{journal.Source=message;AcceptGridLine(message.Text);}
+  }}finally{journal.Source=null;freshGrid=false;}
+  EmitMerged();
  }
  public List<string> sample,sampleUnverified; public void Incoming(string grid,HashSet<string> damaged=null){freshGrid=true;try{HandleGrid(grid,damaged);}finally{freshGrid=false;}}
  void HandleGrid(string grid,HashSet<string> uncertain){
@@ -2433,10 +2447,11 @@ partial class Hud{
    AcceptGridLine(rows[j]);
   }
  }
- void AcceptGridLine(string line){
+ static bool Comparable(string line){return Regex.IsMatch(line,@"(?i)^(?:\[Система безопасности|\[ПЕЙДЖЕР|\[РП-ЧАТ|[\[(]L?OOC|>?\[РАЦИЯ)");}
+ void AcceptGridLine(string line,bool audit=true){
    if(line=="◄|"||line=="|"||line=="▞")return;
    bool comparable=Regex.IsMatch(line,@"(?i)^(?:\[Система безопасности|\[ПЕЙДЖЕР|\[РП-ЧАТ|[\[(]L?OOC|>?\[РАЦИЯ)");
-   if(sample!=null&&comparable)sample.Add(line);
+   if(audit&&sample!=null&&comparable)sample.Add(line);
    int before=journal.Version;
    if(Regex.IsMatch(line,@"(?i)^\[Система безопасности\]")){
     journal.Push(8,"","",Regex.Replace(line,@"(?i)^\[Система безопасности\]\s*",""));
@@ -2448,7 +2463,7 @@ partial class Hud{
     else journal.Push(4,"","",line);
    }else if(!line.StartsWith("[DarkRP]"))Social(line);
    if(before==journal.Version&&AeProtocol.Read(line)==null&&!line.StartsWith("[DarkRP]")&&!Regex.IsMatch(line,@"(?i)^(КС\s*:|\[?\d+\s*/|прочности)"))journal.Push(10,"","",line);
-   if(sampleUnverified!=null&&(!comparable||journal.Version==before||journal.Rows.Last().Channel==10))
+   if(audit&&sampleUnverified!=null&&(!comparable||journal.Version==before||journal.Rows.Last().Channel==10))
     sampleUnverified.Add((journal.Version==before?"Без категории":Archive.Names[journal.Rows.Last().Channel])+" | "+line);
 }
 }
@@ -2651,7 +2666,7 @@ class HistoryWindow:Form {
  Bitmap chassis;
  readonly Font icons=TerminalFonts.Load("Font Awesome 6 Free Solid",15);
  readonly Font navText=TerminalFonts.Load("IBM Plex Sans Condensed SemiBold",16);
- static readonly string[] symbols={"\uf086","\uf4ad","\uf630","\uf57d","\uf815","\uf519","\uf0ac","\uf075","\uf3ed","\uf0f3","\uf141","\uf0e3"};
+ static readonly string[] symbols={"\uf086","\uf4ad","\uf630","\uf57d","\uf815","\uf519","\uf0ac","\uf075","\uf3ed","\uf0f3","\uf141","\uf0e3","\uf815"};
  void Symbol(Graphics g,string code,Color color,int x,int y){
   using(var b=new SolidBrush(color))using(var fmt=new StringFormat{Alignment=StringAlignment.Center,LineAlignment=StringAlignment.Center}){
    g.DrawString(code,icons,b,new RectangleF(x-13,y-13,26,26),fmt);
@@ -3958,6 +3973,51 @@ sealed class TrackedChatMessage {
   return colors.Any(c=>!c.IsEmpty)?colors:null;
  }
 }
+sealed class ChatLogMerge {
+ sealed class Pending {
+  public TrackedChatMessage Message;public DateTime At;public bool FromLog,Emitted,Paired;
+ }
+ readonly List<Pending> items=new List<Pending>();
+ static readonly Regex Channels=new Regex(@"(?i)^(?:\[Система безопасности\]|\[ПЕЙДЖЕР[^\]]*\]|\[РП-ЧАТ\]|[\[(]L?OOC[\])]|>?\[РАЦИЯ\]|\((?:Ш[её]пот|Крик)\))");
+ public static bool IsChannel(string text){return Channels.IsMatch(text);}
+ public void Clear(){items.Clear();}
+ static string Key(string value){return Regex.Replace(value,@"\s+","");}
+ static bool Matches(string log,string screen){
+  string a=Key(log),b=Key(screen);
+  return a==b||(b.Length>=12&&a.StartsWith(b,StringComparison.Ordinal)&&Regex.IsMatch(screen,@":\s*\S|^\[Система безопасности\]"));
+ }
+ static TrackedChatMessage Merge(string text,TrackedChatMessage screen){
+  var result=new TrackedChatMessage{Text=text,Colors=Enumerable.Repeat(Color.Empty,text.Length).ToList()};
+  if(screen.Colors!=null){
+   int j=0;
+   for(int i=0;i<text.Length&&j<screen.Text.Length&&j<screen.Colors.Count;i++){
+    if(Char.IsWhiteSpace(text[i])){if(Char.IsWhiteSpace(screen.Text[j]))j++;continue;}
+    while(j<screen.Text.Length&&Char.IsWhiteSpace(screen.Text[j]))j++;
+    if(j==screen.Text.Length||j==screen.Colors.Count||screen.Text[j]!=text[i])break;
+    result.Colors[i]=screen.Colors[j++];
+   }
+  }
+  MessageColors.ReadName(text,result.Colors,result.Names);return result;
+ }
+ public void Log(string text,DateTime now){Add(new TrackedChatMessage{Text=text},true,now);}
+ public void Screen(TrackedChatMessage message,DateTime now){Add(message,false,now);}
+ void Add(TrackedChatMessage message,bool fromLog,DateTime now){
+  items.RemoveAll(x=>(now-x.At).TotalSeconds>18);
+  var match=items.Where(x=>!x.Paired&&x.FromLog!=fromLog&&Matches(fromLog?message.Text:x.Message.Text,fromLog?x.Message.Text:message.Text)).OrderByDescending(x=>Key(x.Message.Text)==Key(message.Text)).ThenBy(x=>x.At).FirstOrDefault();
+  if(match!=null){
+   match.Paired=true;
+   if(!match.Emitted){match.Message=fromLog?Merge(message.Text,match.Message):Merge(match.Message.Text,message);match.FromLog=true;}
+   return;
+  }
+  items.Add(new Pending{Message=message,FromLog=fromLog,At=now});
+ }
+ public List<TrackedChatMessage> Drain(DateTime now){
+  var ready=new List<TrackedChatMessage>();
+  foreach(var item in items){if(item.Emitted)continue;if(!item.Paired&&(now-item.At).TotalSeconds<(item.FromLog?1.2:2.5))continue;item.Emitted=true;ready.Add(item.Message);}
+  items.RemoveAll(x=>(now-x.At).TotalSeconds>18);return ready;
+ }
+}
+
 sealed class ChatTracking {
  sealed class Track {
   public PhysicalChatRow Best;public int Y,Stable;public DateTime Last;public bool Emitted;
