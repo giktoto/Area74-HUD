@@ -797,7 +797,7 @@ partial class Hud:Form {
    Color lineColor=system?amber:aqua;
    Fill(g,A(lineColor,y==255&&fresh?(int)(175+75*Math.Sin(t*5)):145),38,y+3,3,height-8);
    Field(g,d.Role,49,y,alt?62:231,23,15,system?amber:d.Role=="РП"?Color.Gold:d.Role=="LOOC"?amber:aqua,true);
-   if(!system)Field(g,d.Name,alt?114:282,y,alt?344:183,23,15,d.NameColor.IsEmpty?name:d.NameColor,true);
+   if(!system)Field(g,d.Name,alt?114:282,y,alt?344:183,23,15,d.NameColor.IsEmpty?name:MessageColors.Display(d.NameColor),true);
    TextAt(g,d.At.ToLocalTime().ToString("HH:mm:ss"),537,y+11,14,gray,false,2,true);
    Field(g,d.Body,49,y+19,490,lines*22+2,16,ice,false,d.BodyColors);
    y+=height;
@@ -1176,7 +1176,7 @@ class AirOverlay:Form{
    }
    using(var b=new SolidBrush(Color.FromArgb(alpha,gold))){
     g.DrawString("РАЦИЯ",tag,b,44,9);
-    using(var nf=new StringFormat{Trimming=StringTrimming.EllipsisCharacter,FormatFlags=StringFormatFlags.NoWrap})using(var sender=new SolidBrush(Color.FromArgb(alpha,d.NameColor.IsEmpty?gold:d.NameColor)))g.DrawString(d.Who,name,sender,new RectangleF(108,7,width-123,23),nf);
+    using(var nf=new StringFormat{Trimming=StringTrimming.EllipsisCharacter,FormatFlags=StringFormatFlags.NoWrap})using(var sender=new SolidBrush(Color.FromArgb(alpha,d.NameColor.IsEmpty?gold:MessageColors.Display(d.NameColor))))g.DrawString(d.Who,name,sender,new RectangleF(108,7,width-123,23),nf);
    }
    Ink(g,Color.FromArgb(alpha/3,gold),97,11,1,14);
    var rect=new RectangleF(43,32,width-57,height-33);
@@ -2190,6 +2190,30 @@ sealed class SourceName {
  public string Key;public Color Value;public int Start,Length;
 }
 static class MessageColors {
+ // Adapt only the UI rendering. The source RGB values still drive capture and message assembly.
+ static double Linear(double c){c/=255.0;return c<=.04045?c/12.92:Math.Pow((c+.055)/1.055,2.4);}
+ static double Luminance(Color c){return .2126*Linear(c.R)+.7152*Linear(c.G)+.0722*Linear(c.B);}
+ static readonly double PanelLuminance=Luminance(Color.FromArgb(12,21,30));
+ static double Contrast(Color c){return (Luminance(c)+.05)/(PanelLuminance+.05);}
+ static int Byte(double v){return Math.Max(0,Math.Min(255,(int)Math.Round(v*255)));}
+ static Color Hsl(double h,double s,double l){
+  double chroma=(1-Math.Abs(2*l-1))*s,sector=h/60.0,x=chroma*(1-Math.Abs(sector%2-1));
+  double r=0,g=0,b=0;
+  if(sector<1){r=chroma;g=x;}else if(sector<2){r=x;g=chroma;}else if(sector<3){g=chroma;b=x;}else if(sector<4){g=x;b=chroma;}else if(sector<5){r=x;b=chroma;}else{r=chroma;b=x;}
+  double m=l-chroma/2;return Color.FromArgb(Byte(r+m),Byte(g+m),Byte(b+m));
+ }
+ public static Color Display(Color source){
+  if(source.IsEmpty)return source;
+  double hue=source.GetHue(),sat=source.GetSaturation(),light=source.GetBrightness();
+  if(sat<.08){return Color.FromArgb((int)Math.Round(155+61*light),(int)Math.Round(166+57*light),(int)Math.Round(177+49*light));}
+  sat=.25+.34*sat;light=.56+.10*light;
+  Color result=Hsl(hue,sat,light);double ratio=Contrast(result);
+  if(ratio>=5.2&&ratio<=8.3)return result;
+  double target=ratio<5.2?5.25:8.25,low=ratio<5.2?light:0,high=ratio<5.2?1:light;
+  for(int i=0;i<12;i++){double mid=(low+high)/2;Color candidate=Hsl(hue,sat,mid);if(Contrast(candidate)<target)low=mid;else high=mid;}
+  return Hsl(hue,sat,(low+high)/2);
+ }
+
  static void ReadSpan(Group span,List<Color> glyphs,List<SourceName> output,string name=null){
   if(!span.Success)return;
   var colors=glyphs.Skip(span.Index).Take(span.Length).Where(c=>!c.IsEmpty).ToList();
@@ -2231,7 +2255,7 @@ static class MessageColors {
    fmt.SetMeasurableCharacterRanges(new[]{new CharacterRange(start,length)});
    using(var region=g.MeasureCharacterRanges(value,font,rect,fmt)[0]){
     var saved=g.Save();g.SetClip(region,CombineMode.Intersect);
-    using(var brush=new SolidBrush(Color.FromArgb(Math.Max(0,Math.Min(255,(int)(255*opacity))),color)))g.DrawString(value,font,brush,rect,fmt);
+    using(var brush=new SolidBrush(Color.FromArgb(Math.Max(0,Math.Min(255,(int)(255*opacity))),Display(color))))g.DrawString(value,font,brush,rect,fmt);
     g.Restore(saved);
    }
   }
@@ -2664,7 +2688,7 @@ class HistoryWindow:Form {
    int cw=(int)Math.Ceiling(g.MeasureString(channel,bold,1000,StringFormat.GenericTypographic).Width)+4;
    Txt(g,channel,bold,color,x,y+1,cw,21);
    string meta=(item.Role.Length>0&&item.Role!=Archive.Names[item.Channel]&&item.Role!="речь"&&item.Role!="РП"?item.Role+"  ·  ":"")+item.Who;
-   Txt(g,meta,bold,item.NameColor.IsEmpty?ink:item.NameColor,x+cw+9,y+1,WrapWidth-cw-99,21);
+   Txt(g,meta,bold,item.NameColor.IsEmpty?ink:MessageColors.Display(item.NameColor),x+cw+9,y+1,WrapWidth-cw-99,21);
 
    var bodyRect=new RectangleF(x,y+22,WrapWidth-90,h-30);
    using(var pen=new SolidBrush(ink))g.DrawString(item.Body,regular,pen,bodyRect,StringFormat.GenericTypographic);
